@@ -22,7 +22,7 @@ cargo run --release -- serve
 | [راهنمای فارسی](#فارسی) | [English guide](#english) |
 
 - ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.2.7` (و تگ کوتاه `latest`)
-- digest برای پین‌کردن: `sha256:8ca5dcbabe8b4a667431aad38ab0092da50a43ff0ff2a96ecd6606dec70ff85f`
+- digest برای پین‌کردن: `sha256:6111f3d91e596c6e521a4c85f61a21496bbac859d16489279aa3dd4fd838a27c`
 - پورت پیش‌فرض: `3000` (فقط یک پورت برای API + SPA + WebSocket + رسانه)
 - پایگاه داده پیش‌فرض: SQLite روی `/app/data` — بدون سرویس جانبی
 - گزینهٔ جایگزین: PostgreSQL ۱۷+ با `DB_DRIVER=postgres`
@@ -67,9 +67,9 @@ CafeFlow کل چرخهٔ یک کافه/رستوران را در یک برنام�
                               quay.io/intelp917/cafeflow:0.2.7
 ```
 
-- ایمیج نهایی بر پایهٔ Wolfi است و **Node و nginx ندارد**؛ فقط باینری، فایل‌های SPA و ابزارهای پایهٔ Wolfi
-  (`curl` برای healthcheck و `apk` برای نگهداری) در آن است. Node فقط در مرحلهٔ build برای ساخت SPA استفاده می‌شود.
-- کاربر اجرا: UID/GID `1000`؛ پورت داخلی `3000`؛ حجم ایمیج حدود **۲۴۳ مگابایت**
+- ایمیج نهایی بر پایهٔ Debian است و **Node و nginx ندارد**؛ فقط باینری، فایل‌های SPA و ابزارهای پایهٔ Debian
+  (`curl` برای healthcheck) در آن است. Node فقط در مرحلهٔ build برای ساخت SPA استفاده می‌شود.
+- کاربر اجرا: UID/GID `1000`؛ پورت داخلی `3000`؛ حجم ایمیج حدود **۲۱۱ مگابایت**
   (باینری `cafeflow` ≈ ۳۴MB و SPA ≈ ۷۸MB).
 - فقط یک پروسهٔ API وجود دارد: **با SQLite و بازی‌های درون‌حافظه‌ای، چند نمونهٔ هم‌زمان روی یک volume پشتیبانی نمی‌شود.**
 
@@ -551,13 +551,13 @@ calendar and the UI is RTL with Vazirmatn.
 ## 2. Image architecture
 
 Published image: `quay.io/intelp917/cafeflow:0.2.7` (also `:latest`), digest
-`sha256:8ca5dcbabe8b4a667431aad38ab0092da50a43ff0ff2a96ecd6606dec70ff85f`.
+`sha256:6111f3d91e596c6e521a4c85f61a21496bbac859d16489279aa3dd4fd838a27c`.
 
 One container runs one Rust/Axum process on port `3000` that serves the REST API (`/api/v1`), the
 game WebSocket (`/ws/games`), the built SPA (with history fallback) and uploaded media. The final
-image is Wolfi-based with **no Node and no nginx** (only the binary, the SPA and base Wolfi tools such as
-`curl` and `apk`). It runs as UID/GID `1000`
-and weighs about **243 MB** (34 MB binary + 78 MB SPA). Node is used only in the build stage.
+image is Debian-based with **no Node and no nginx** (only the binary, the SPA and base Debian tools such as
+`curl`). It runs as UID/GID `1000`
+and weighs about **211 MB** (34 MB binary + 78 MB SPA). Node is used only in the build stage.
 
 Because SQLite and the in-memory game rooms live in the process, **run exactly one instance against
 one data volume**.

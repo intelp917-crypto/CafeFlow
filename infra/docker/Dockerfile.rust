@@ -7,13 +7,13 @@
 # Node is used only in the web build stage. The final image contains no Node,
 # no nginx and no package manager installation step at runtime.
 #
-# The default bases are Chainguard's minimal Wolfi images. They are a drop-in
-# replacement for Docker Hub when registry access is blocked; override any of
-# the three image arguments for another trusted mirror:
-#   docker build --build-arg RUST_IMAGE=rust:1.99-bookworm ...
-ARG NODE_IMAGE=cgr.dev/chainguard/node:latest
-ARG RUST_IMAGE=cgr.dev/chainguard/rust:latest
-ARG RUNTIME_IMAGE=cgr.dev/chainguard/wolfi-base:latest
+# The default bases are Docker Hub images (cgr.dev answered 403, so the
+# minimal Chainguard bases are no longer the default). Override any of the
+# three image arguments for another trusted mirror, for example:
+#   docker build --build-arg RUST_IMAGE=cgr.dev/chainguard/rust:latest ...
+ARG NODE_IMAGE=node:22-bookworm-slim
+ARG RUST_IMAGE=rust:1-bookworm
+ARG RUNTIME_IMAGE=debian:bookworm-slim
 
 FROM ${NODE_IMAGE} AS web-build
 USER root
@@ -42,9 +42,11 @@ RUN cargo build --release --locked --bin cafeflow
 FROM ${RUNTIME_IMAGE} AS runtime
 USER root
 
-RUN apk add --no-cache ca-certificates curl \
-    && addgroup -g 1000 cafeflow \
-    && adduser -u 1000 -G cafeflow -h /home/cafeflow -D cafeflow
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1000 cafeflow \
+    && useradd -u 1000 -g cafeflow -m -d /home/cafeflow cafeflow
 
 WORKDIR /app
 COPY --from=rust-build /app/rust/target/release/cafeflow /usr/local/bin/cafeflow

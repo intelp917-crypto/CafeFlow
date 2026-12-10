@@ -199,8 +199,7 @@ DB_DRIVER=sqlite CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -
 ```
 
 - ایمیج واحد: `infra/docker/Dockerfile.rust` (مرحلهٔ Node فقط برای build وب؛ runtime نهایی
-  Wolfi بدون Node/nginx). پایه‌ها به‌صورت پیش‌فرض از `cgr.dev/chainguard` هستند تا به Docker Hub
-  وابسته نباشند؛ با `--build-arg NODE_IMAGE=...`، `RUST_IMAGE=...` یا `RUNTIME_IMAGE=...`
+  Debian بدون Node/nginx). پایه‌ها به‌صورت پیش‌فرض از Docker Hub هستند (cgr.dev خطای ۴۰۳ می‌داد)؛ با `--build-arg NODE_IMAGE=...`، `RUST_IMAGE=...` یا `RUNTIME_IMAGE=...`
   می‌توان آن‌ها را عوض کرد.
 - ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.2.7` (و `:latest`)؛ برای دیپلوی
   نیازی به build نیست. با SQLite داخل همان کانتینر بالا می‌آید:
