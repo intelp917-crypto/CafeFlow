@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
+import { Suspense, lazy, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Spinner } from '@cafeflow/ui';
 import { useAuth } from './lib/auth';
 import { AdminLayout } from './layouts/AdminLayout';
@@ -57,30 +57,22 @@ function readIntroSeen() {
   }
 }
 
-/** Entering the site starts at the entrance scene; once per session after that, straight home. */
-function RootRoute() {
-  const [introSeen] = useState(readIntroSeen);
-  return introSeen ? <HomePage /> : <Navigate to="/intro" replace />;
-}
+/** The route the document was actually opened at, before any client navigation. */
+const bootRoute =
+  typeof window === 'undefined' ? '/' : window.location.hash.replace(/^#/, '') || '/';
 
 /**
- * Route changes start at the top of the new page.
+ * Entering the site starts at the entrance scene; once per session after that,
+ * straight home.
  *
- * A client-side navigation keeps the document, so the browser keeps the old
- * scroll offset: on a phone the reader lands halfway down a page they have
- * never seen. Back/forward is left alone — there the browser's own restore is
- * exactly what people expect.
+ * Only a document that was opened directly at the root may be sent to the
+ * film: a guest who scanned a table QR and then taps "home" arrives through
+ * the router, and bouncing them into a full-screen intro looks exactly like
+ * a broken link.
  */
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  const navigationType = useNavigationType();
-
-  useEffect(() => {
-    if (navigationType === 'POP') return;
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [pathname, navigationType]);
-
-  return null;
+function RootRoute() {
+  const [introSeen] = useState(() => readIntroSeen() || bootRoute !== '/');
+  return introSeen ? <HomePage /> : <Navigate to="/intro" replace />;
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -96,7 +88,6 @@ export function App() {
 
   return (
     <>
-      <ScrollToTop />
       <Routes>
         <Route path="/" element={<RootRoute />} />
       <Route

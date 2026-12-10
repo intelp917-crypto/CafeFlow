@@ -5,24 +5,23 @@ import { cn } from '@cafeflow/ui';
 import { formatCountFa } from '../../lib/format';
 
 /**
- * Persistent category rail — the menu's only category index.
+ * Category navigation for the guest menu, in two bodies:
  *
- * A single floating capsule on the left edge that always shows the category
- * names, never scrolls out of view and keeps its own list scrollable. On
- * tablets and up it opens in place (hover or the pin button) to reveal counts
- * and the staff login; on phones it stays compact with the name under each
- * icon.
+ *  - `CategoryBar` is what a phone gets: a horizontal strip of chips inside the
+ *    sticky header. It is ordinary flowed, single-axis scrolling content, which
+ *    iOS Safari handles natively — no fixed overlay, no nested vertical
+ *    scroller, no pointer juggling.
+ *  - `CategoryRail` is the desktop capsule on the left edge: it floats over the
+ *    page's margin, expands on hover to show counts and the staff login.
  *
- * It floats *over* the page instead of taking a column, so the menu keeps its
- * full width. That is safe because the capsule is narrow, translucent and
- * height-fitted to its items: it sits in the page's own margin and never
- * stretches into an empty panel over content.
+ * Both call the same `onSelect`, which scrolls the menu to the section.
  */
 
 interface CategoryRailProps {
   categories: PublicMenuCategory[];
   activeCategory: string | null;
   onSelect: (categoryId: string) => void;
+  className?: string;
 }
 
 interface CategoryIcon {
@@ -98,8 +97,130 @@ function RailIcon({ icon, className = 'size-5' }: { icon: CategoryIcon; classNam
   );
 }
 
+/**
+ * The chip is a plain button, not an anchor. The start of a hash is the route
+ * in a hash router, so an anchor that points at "#category-…" would be read
+ * as a new route and the router would bounce the reader to the not-found
+ * page — exactly the broken navigation iOS Safari shows for these chips.
+ * A button keeps the tap local and `onSelect` scrolls with `scrollIntoView`,
+ * which iOS Safari runs natively and at once.
+ */
+function CategoryChip({
+  category,
+  index,
+  active,
+  onSelect,
+  variant,
+}: {
+  category: PublicMenuCategory;
+  index: number;
+  active: boolean;
+  onSelect: (categoryId: string) => void;
+  variant: 'chip' | 'rail';
+}) {
+  const className =
+    variant === 'chip'
+      ? cn(
+          'flex h-11 shrink-0 snap-start items-center gap-2 rounded-full border px-3.5 text-[11.5px] transition-colors duration-200',
+          active
+            ? 'border-espresso bg-espresso text-cream'
+            : 'border-line/70 bg-surface text-ink/80 hover:bg-cream',
+        )
+      : cn(
+          'group relative flex w-full min-w-0 flex-col items-center gap-1 overflow-hidden rounded-[1.05rem] px-1 py-1.5 text-center transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 md:flex-row md:gap-2.5 md:p-1 md:text-start',
+          active ? 'bg-cream' : 'hover:bg-cream/70',
+        );
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(category.id)}
+      aria-current={active ? 'true' : undefined}
+      data-active={active ? 'true' : undefined}
+      aria-label={category.nameFa}
+      title={category.nameFa}
+      className={className}
+    >
+      {variant === 'chip' ? (
+        <RailIcon icon={iconFor(category, index)} className="size-4" />
+      ) : (
+        <span
+          className={cn(
+            'flex size-11 shrink-0 items-center justify-center rounded-[0.85rem] border transition-colors duration-200',
+            active
+              ? 'border-espresso bg-espresso text-cream shadow-[0_10px_22px_-14px_rgba(36,22,17,0.9)]'
+              : 'border-transparent bg-cream/30 text-ink/75 group-hover:border-line group-hover:bg-cream group-hover:text-ink',
+          )}
+        >
+          <RailIcon icon={iconFor(category, index)} className="size-5" />
+        </span>
+      )}
+
+      <span className={cn('whitespace-nowrap', variant === 'rail' ? 'w-full min-w-0 md:flex-1' : '')}>
+        <span className={cn(variant === 'rail' && 'line-clamp-1 block w-full text-[11.5px] leading-5')}>
+          {category.nameFa}
+        </span>
+        {variant === 'rail' ? (
+          <span className="num hidden text-[9px] text-muted md:block">
+            {formatCountFa(category.products.length)} آیتم
+          </span>
+        ) : null}
+      </span>
+
+      {variant === 'rail' && active ? (
+        <span aria-hidden="true" className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-brand-600" />
+      ) : null}
+    </button>
+  );
+}
+
+/**
+ * Phone navigation: a single horizontal row of chips that lives inside the
+ * sticky header. It scrolls with the browser's own momentum scrolling, so a
+ * category further along the list is always reachable.
+ */
+export function CategoryBar({ categories, activeCategory, onSelect, className }: CategoryRailProps) {
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Bring the highlighted chip into view when the reader scrolls the menu by
+  // hand. Only a chip that is actually out of view is moved, and only along the
+  // strip's own axis.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !activeCategory) return;
+    const chip = list.querySelector<HTMLElement>('[data-active="true"]');
+    if (!chip) return;
+    const listBox = list.getBoundingClientRect();
+    const chipBox = chip.getBoundingClientRect();
+    if (chipBox.left >= listBox.left && chipBox.right <= listBox.right) return;
+    chip.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [activeCategory]);
+
+  if (categories.length === 0) return null;
+
+  return (
+    <nav aria-label="دسته‌بندی‌های منو" className={cn('md:hidden', className)}>
+      <ul
+        ref={listRef}
+        className="scroll-thin flex snap-x snap-proximity items-stretch gap-2 overflow-x-auto overscroll-x-contain px-4 pb-2.5 pt-1.5"
+      >
+        {categories.map((category, index) => (
+          <li key={category.id} className="shrink-0">
+            <CategoryChip
+              category={category}
+              index={index}
+              active={activeCategory === category.id}
+              onSelect={onSelect}
+              variant="chip"
+            />
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 const STORAGE_KEY = 'cafeflow:rail-open';
-const WIDE_QUERY = '(min-width: 768px)';
 
 function readPinned(): boolean {
   try {
@@ -109,31 +230,17 @@ function readPinned(): boolean {
   }
 }
 
-/** The rail has one body per density: compact on phones, expandable above. */
-function useWideLayout(): boolean {
-  const [wide, setWide] = useState(() =>
-    typeof window === 'undefined' ? true : window.matchMedia(WIDE_QUERY).matches,
-  );
-
-  useEffect(() => {
-    const query = window.matchMedia(WIDE_QUERY);
-    const onChange = () => setWide(query.matches);
-    onChange();
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-
-  return wide;
-}
-
-export function CategoryRail({ categories, activeCategory, onSelect }: CategoryRailProps) {
-  const wide = useWideLayout();
+/**
+ * Desktop capsule. Only rendered from `md` up (the phone gets `CategoryBar`),
+ * so hover and pinning are pointer concerns that never reach a touch screen.
+ */
+export function CategoryRail({ categories, activeCategory, onSelect, className }: CategoryRailProps) {
   const [pinned, setPinned] = useState(readPinned);
   const [hovered, setHovered] = useState(false);
   const [awake, setAwake] = useState(false);
   const hoverTimer = useRef<number | undefined>(undefined);
   const awakeTimer = useRef<number | undefined>(undefined);
-  const expanded = wide && (pinned || hovered);
+  const expanded = pinned || hovered;
 
   // Idle, the rail is glass so the page shows through it. Touching it brings
   // the solid surface back (long enough to read and tap), then it fades again.
@@ -151,11 +258,6 @@ export function CategoryRail({ categories, activeCategory, onSelect }: CategoryR
     }
   }, [pinned]);
 
-  useEffect(() => {
-    if (wide) return;
-    setHovered(false);
-  }, [wide]);
-
   useEffect(
     () => () => {
       window.clearTimeout(hoverTimer.current);
@@ -167,7 +269,6 @@ export function CategoryRail({ categories, activeCategory, onSelect }: CategoryR
   // A short delay keeps the capsule from flickering when the pointer merely
   // crosses its edge on the way to the page.
   const expandSoon = () => {
-    if (!wide) return;
     window.clearTimeout(hoverTimer.current);
     hoverTimer.current = window.setTimeout(() => setHovered(true), 130);
   };
@@ -176,26 +277,20 @@ export function CategoryRail({ categories, activeCategory, onSelect }: CategoryR
     hoverTimer.current = window.setTimeout(() => setHovered(false), 160);
   };
 
+  if (categories.length === 0) return null;
+
   return (
     <aside
-      // No touch-action override and no preventDefault on touchmove here: on
-      // iOS those swallow the tap that should reach a category button and stop
-      // the list from scrolling at all, which leaves lower categories
-      // unreachable. The browser's own touch handling is the correct one.
       aria-label="دسته‌بندی‌های منو"
       onMouseEnter={expandSoon}
       onMouseLeave={collapseSoon}
-      onPointerDown={wake}
       onFocusCapture={wake}
-      className="fixed left-1.5 top-1/2 z-40 -translate-y-1/2 md:left-3"
+      className={cn('fixed left-3 top-1/2 z-40 hidden -translate-y-1/2 md:block', className)}
     >
       <div
         className={cn(
           'flex max-h-[min(86dvh,44rem)] flex-col overflow-hidden rounded-[1.5rem] border border-line/25 ring-1 ring-cream/15 backdrop-blur-[2px] transition-[width,background-color] duration-300 ease-out motion-reduce:transition-none',
-          expanded ? 'w-[16.5rem]' : wide ? 'w-[5rem]' : 'w-[4.25rem]',
-          // Idle it is glass, so the page keeps showing through; any interaction
-          // (tap, drag, focus, hover or the pinned-open state) restores the solid
-          // surface so the labels are readable again.
+          expanded ? 'w-[16.5rem]' : 'w-[5rem]',
           awake || expanded ? 'bg-surface' : 'bg-surface/15 hover:bg-surface/75',
         )}
       >
@@ -217,105 +312,62 @@ export function CategoryRail({ categories, activeCategory, onSelect }: CategoryR
             </div>
             <div className="mx-3 h-px bg-line/80" />
           </>
-        ) : wide ? (
+        ) : (
           <>
             <div className="flex justify-center p-2">
               <RailToggle pinned={pinned} expanded={false} onToggle={() => setPinned((value) => !value)} />
             </div>
             <div className="mx-3 h-px bg-line/80" />
           </>
-        ) : null}
+        )}
 
         <ul
           id="menu-rail-list"
-          className="scroll-thin flex-1 space-y-1 overflow-y-auto overscroll-contain px-1.5 py-2 md:px-2"
+          className="scroll-thin flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 py-2"
         >
           {categories.map((category, index) => {
             const active = activeCategory === category.id;
             return (
               <li key={category.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(category.id)}
-                  aria-current={active ? 'true' : undefined}
-                  aria-label={category.nameFa}
-                  title={category.nameFa}
-                  className={cn(
-                    'group relative flex w-full min-w-0 flex-col items-center gap-1 overflow-hidden rounded-[1.05rem] px-1 py-1.5 text-center transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
-                    expanded ? 'md:flex-row md:gap-2.5 md:p-1 md:text-start' : '',
-                    active ? 'bg-cream' : 'hover:bg-cream/70',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'flex size-10 shrink-0 items-center justify-center rounded-[0.85rem] border transition-colors duration-200 md:size-11',
-                      active
-                        ? 'border-espresso bg-espresso text-cream shadow-[0_10px_22px_-14px_rgba(36,22,17,0.9)]'
-                        : 'border-transparent bg-cream/30 text-ink/75 group-hover:border-line group-hover:bg-cream group-hover:text-ink',
-                    )}
-                  >
-                    <RailIcon icon={iconFor(category, index)} className="size-[18px] md:size-5" />
-                  </span>
-
-                  <span className="w-full min-w-0 max-w-full md:flex-1">
-                    <span
-                      className={cn(
-                        'line-clamp-2 block w-full text-[10px] leading-[1.4] [overflow-wrap:anywhere] md:line-clamp-1 md:text-[11.5px] md:leading-5',
-                        active ? 'font-semibold text-ink' : 'text-ink/75',
-                      )}
-                    >
-                      {category.nameFa}
-                    </span>
-                    {expanded ? (
-                      <span className="num hidden text-[9px] text-muted md:block">
-                        {formatCountFa(category.products.length)} آیتم
-                      </span>
-                    ) : null}
-                  </span>
-
-                  {active ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-y-2 start-0 w-[3px] rounded-full bg-brand-600"
-                    />
-                  ) : null}
-                </button>
+                <CategoryChip
+                  category={category}
+                  index={index}
+                  active={active}
+                  onSelect={onSelect}
+                  variant="rail"
+                />
               </li>
             );
           })}
         </ul>
 
-        {wide ? (
-          <>
-            <div className="mx-3 h-px bg-line/80" />
-            <div className="p-1.5 md:p-2.5">
-              <Link
-                to="/staff/login"
-                aria-label="ورود کارکنان"
-                title="ورود کارکنان"
-                className={cn(
-                  'group flex items-center gap-2.5 rounded-[1.05rem] p-1 text-ink/70 transition-colors duration-200 hover:text-ink',
-                  expanded ? '' : 'justify-center',
-                )}
+        <div className="mx-3 h-px bg-line/80" />
+        <div className="p-2.5">
+          <Link
+            to="/staff/login"
+            aria-label="ورود کارکنان"
+            title="ورود کارکنان"
+            className={cn(
+              'group flex items-center gap-2.5 rounded-[1.05rem] p-1 text-ink/70 transition-colors duration-200 hover:text-ink',
+              expanded ? '' : 'justify-center',
+            )}
+          >
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-[0.85rem] border border-transparent bg-cream/30 transition-colors duration-200 group-hover:border-line group-hover:bg-cream">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                className="size-5"
               >
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-[0.85rem] border border-transparent bg-cream/30 transition-colors duration-200 group-hover:border-line group-hover:bg-cream">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    className="size-5"
-                  >
-                    <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" strokeLinecap="round" />
-                    <path d="M10 8l4 4-4 4M14 12H4" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </span>
-                {expanded ? <span className="text-[11px]">ورود کارکنان</span> : null}
-              </Link>
-            </div>
-          </>
-        ) : null}
+                <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" strokeLinecap="round" />
+                <path d="M10 8l4 4-4 4M14 12H4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            {expanded ? <span className="text-[11px]">ورود کارکنان</span> : null}
+          </Link>
+        </div>
       </div>
     </aside>
   );

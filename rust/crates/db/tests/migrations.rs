@@ -81,14 +81,16 @@ async fn demo_menu_seed_creates_a_ready_to_order_catalog() {
                 (SELECT COUNT(*) FROM dining_tables) AS tables,
                 (SELECT COUNT(*) FROM qr_codes) AS qr_codes,
                 (SELECT COUNT(*) FROM option_groups) AS groups,
-                (SELECT COUNT(*) FROM product_options) AS options",
+                (SELECT COUNT(*) FROM product_options) AS options,
+                (SELECT COUNT(*) FROM products WHERE image_url IS NULL OR image_url = '') AS photoless",
     )
     .fetch_one(&database.pool)
     .await
     .unwrap();
     use sqlx::Row;
-    assert_eq!(row.get::<i64, _>("categories"), 2);
-    assert_eq!(row.get::<i64, _>("products"), 5);
+    assert_eq!(row.get::<i64, _>("categories"), 7);
+    assert_eq!(row.get::<i64, _>("products"), 50);
+    assert_eq!(row.get::<i64, _>("photoless"), 0);
     assert_eq!(row.get::<i64, _>("tables"), 3);
     assert_eq!(row.get::<i64, _>("qr_codes"), 3);
     assert_eq!(row.get::<i64, _>("groups"), 1);

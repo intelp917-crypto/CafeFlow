@@ -4,7 +4,7 @@ import '@fontsource/noto-naskh-arabic/700.css';
 import './styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { HashRouter } from 'react-router-dom';
 import { App } from './App';
 import { AuthProvider } from './lib/auth';
 import { BrandingProvider } from './lib/branding';
@@ -13,9 +13,28 @@ import { NotificationProvider } from './lib/notifications';
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container missing');
 
+// iOS fix (new method): routes live in the hash ("#/menu/…") instead of the
+// path. On iOS the installed web app can lose a path-based route when the
+// service worker or the server fallback answers a document request late, and
+// the reader lands on a blank or the wrong page. A hash route never asks the
+// server for a new document, so back, forward, a QR scan and a notification
+// tap always open the route the reader picked. Scroll restoration stays
+// native ("auto"), which is the one mode iOS Safari handles on its own.
+if ('scrollRestoration' in window.history) {
+  window.history.scrollRestoration = 'auto';
+}
+
+// A guest who scans an old QR code opens "/menu/TOKEN" without a hash. Bridge
+// that path into the hash router once, before the app reads the location.
+if (!window.location.hash && window.location.pathname !== '/') {
+  window.location.replace(
+    `${window.location.pathname}${window.location.search}#${window.location.pathname}${window.location.search}`,
+  );
+}
+
 createRoot(container).render(
   <StrictMode>
-    <BrowserRouter>
+    <HashRouter>
       <AuthProvider>
         <BrandingProvider>
           <NotificationProvider>
@@ -23,7 +42,7 @@ createRoot(container).render(
           </NotificationProvider>
         </BrandingProvider>
       </AuthProvider>
-    </BrowserRouter>
+    </HashRouter>
   </StrictMode>,
 );
 

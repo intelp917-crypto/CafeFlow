@@ -13,7 +13,7 @@ import { formatCountFa } from '../lib/format';
 import { randomId } from '../lib/id';
 import { CartPanel, type CartLine, type CartTotals } from '../components/customer/CartPanel';
 import { ProductDialog, type CartLineDraft } from '../components/customer/ProductDialog';
-import { CategoryRail } from '../components/customer/CategoryRail';
+import { CategoryBar, CategoryRail } from '../components/customer/CategoryRail';
 import { CafeLocation } from '../components/customer/CafeLocation';
 import { DeveloperCredit } from '../components/DeveloperCredit';
 import { useNotifications } from '../lib/notifications';
@@ -99,10 +99,11 @@ function ProductImage({
     <img
       src={product.imageUrl}
       alt={product.nameFa}
-      width={1248}
-      height={832}
+      width={480}
+      height={480}
       sizes={sizes}
       loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
       fetchPriority={priority ? 'high' : undefined}
       className={`object-cover ${className}`}
     />
@@ -328,9 +329,20 @@ export function MenuPage() {
     }
   };
 
+  /**
+   * Jump to a section with the browser's own scroll.
+   *
+   * Windows and Android scroll the document for `scrollIntoView`, and the
+   * section carries a `scroll-margin-top`, so the sticky header never
+   * covers it. iOS Safari did the same for an in-page anchor until the
+   * hash moved to the route: now the chip is a button and this native call
+   * is the only scroll a tap triggers, with no history entry and no push.
+   */
   const scrollToCategory = (categoryId: string) => {
     setActiveCategory(categoryId);
-    document.getElementById(`category-${categoryId}`)?.scrollIntoView({ block: 'start' });
+    const target = document.getElementById(`category-${categoryId}`);
+    if (!target) return;
+    target.scrollIntoView({ block: 'start', behavior: 'auto' });
   };
 
   if (loading && !menu) {
@@ -404,18 +416,34 @@ export function MenuPage() {
             </Button>
           </div>
         </div>
+
+        {/* Phones: the category strip rides in the sticky header, so it is
+            reachable at any scroll position without floating over content. */}
+        <div className="mx-auto max-w-6xl">
+          <CategoryBar
+            categories={menu.categories}
+            activeCategory={activeCategory}
+            onSelect={scrollToCategory}
+          />
+        </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 sm:px-8">
         <section className="relative mt-4 overflow-hidden rounded-[2rem] bg-espresso text-cream sm:mt-6">
-          <img
-            src="/images/menu-hero.jpg"
-            alt="میز چوبی تیره با لاته، چیزکیک و دانه‌های قهوه در نور گرم"
-            width={1568}
-            height={672}
-            fetchPriority="high"
-            className="absolute inset-0 size-full object-cover object-[35%_center]"
-          />
+          {/* The hero is the largest paint on this page: WebP for every browser
+              of the last five years, with the JPEG as the fallback. */}
+          <picture className="contents">
+            <source srcSet="/images/menu-hero.webp" type="image/webp" />
+            <img
+              src="/images/menu-hero.jpg"
+              alt="میز چوبی تیره با لاته، چیزکیک و دانه‌های قهوه در نور گرم"
+              width={1568}
+              height={672}
+              fetchPriority="high"
+              decoding="async"
+              className="absolute inset-0 size-full object-cover object-[35%_center]"
+            />
+          </picture>
           <div
             aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-r from-espresso/30 via-espresso/80 to-espresso/95"

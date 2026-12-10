@@ -169,6 +169,7 @@ async fn database_command(command: DbAction) -> Result<()> {
 }
 
 async fn seed(database: &Database) -> Result<bool> {
+    let demo_menu = env_bool("SEED_DEMO_MENU", true);
     let options = SeedOptions {
         admin_username: std::env::var("SEED_ADMIN_USERNAME")
             .unwrap_or_else(|_| "admin".to_string()),
@@ -176,9 +177,22 @@ async fn seed(database: &Database) -> Result<bool> {
         // install-key wizard on /staff/login.
         admin_password: std::env::var("SEED_ADMIN_PASSWORD").unwrap_or_default(),
         demo_staff: env_bool("SEED_DEMO_STAFF", true),
-        demo_menu: env_bool("SEED_DEMO_MENU", true),
+        demo_menu,
     };
-    cafeflow_db::seed_database(database, &options).await
+    let seeded = cafeflow_db::seed_database(database, &options).await?;
+
+    // The demo catalog grew after the first release. Seeding never runs twice,
+    // so an existing volume would keep its five-item menu; this fills in the
+    // missing demo rows (and their photos) without touching anything edited in
+    // the panel. It is skipped when the demo menu is switched off.
+    if demo_menu {
+        let added = cafeflow_db::apply_demo_catalog(database).await?;
+        if added > 0 {
+            println!("✅ {added} محصول نمایشی اضافه شد.");
+        }
+    }
+
+    Ok(seeded)
 }
 
 async fn backup() -> Result<()> {

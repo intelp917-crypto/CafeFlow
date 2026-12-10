@@ -3,9 +3,11 @@
  * Rules that matter:
  *  - API responses are never cached: money and order state must always come
  *    from the server, and a stale 200 would be worse than an error.
- *  - Navigations are network-first with the cached shell as fallback, so a
- *    guest who loses connectivity still gets the app (which explains itself)
- *    instead of a browser error page or a dead end.
+ *  - Navigation requests are never answered by the worker: routes live in
+ *    the hash, so a new route never asks the server for a document, and a
+ *    worker that answers a document request late is what stranded readers
+ *    on a blank page in the iOS installed app. The browser loads the one
+ *    shell once; every later route is the router's own work.
  *  - Hashed build assets are cache-first; they are immutable by filename, and a
  *    response that is actually the SPA fallback is never stored in their place.
  *  - A new version never calls skipWaiting(): on iOS an installed web app has
@@ -15,7 +17,7 @@
  */
 // Bump this whenever a cached response shape changes: activation deletes every
 // cache that does not start with the new version.
-const VERSION = 'cafeflow-v4';
+const VERSION = 'cafeflow-v6';
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 const OFFLINE_URL = '/offline.html';
@@ -73,30 +75,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
-
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      (async () => {
-        try {
-          return await fetch(request);
-        } catch {
-          // Offline: hand back the app itself when it is cached, so the page can
-          // show its own state and the reader keeps their in-app back trail.
-          const shell = await caches.match(SHELL_URL);
-          if (shell) return shell;
-          const offline = await caches.match(OFFLINE_URL);
-          return (
-            offline ??
-            new Response('آفلاین هستید.', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            })
-          );
-        }
-      })(),
-    );
-    return;
-  }
 
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(

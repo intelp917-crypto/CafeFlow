@@ -14,4 +14,4 @@ pub use database::Database;
 pub use password::{
     create_token, hash_password, now_iso, now_iso_after_minutes, sha256_hex, verify_password,
 };
-pub use seed::{SeedOptions, is_seeded, seed_database};
+pub use seed::{SeedOptions, apply_demo_catalog, is_seeded, seed_database};
