@@ -193,33 +193,27 @@ curl -s http://localhost:3000/api/v1/health
 ```bash
 # ساخت و اجرای محلی باینری
 cd rust
-DB_DRIVER=sqlite CAFEFLOW_DATA_DIR=../data cargo run -p cafeflow-api -- db setup
-DB_DRIVER=sqlite CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api -- serve
+export DATABASE_URL=postgresql://cafeflow:secret@127.0.0.1:5439/cafeflow
+export CAFEFLOW_DATA_DIR=../data
+cargo run -p cafeflow-api -- db setup
+WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api -- serve
 # http://127.0.0.1:3000  (API و SPA روی یک پورت)
 ```
 
 - ایمیج واحد: `infra/docker/Dockerfile.rust` (مرحلهٔ Node فقط برای build وب؛ runtime نهایی
   Debian بدون Node/nginx). پایه‌ها به‌صورت پیش‌فرض از Docker Hub هستند (cgr.dev خطای ۴۰۳ می‌داد)؛ با `--build-arg NODE_IMAGE=...`، `RUST_IMAGE=...` یا `RUNTIME_IMAGE=...`
   می‌توان آن‌ها را عوض کرد.
-- ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.2.7` (و `:latest`)؛ برای دیپلوی
-  نیازی به build نیست. با SQLite داخل همان کانتینر بالا می‌آید:
-  `docker run ... --entrypoint /bin/sh quay.io/intelp917/cafeflow:0.2.7 -c 'cafeflow db setup && exec cafeflow serve'`.
+- ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.2.8` (و `:latest`)؛ برای دیپلوی
+  نیازی به build نیست. داخل همان کانتینر `pgrust` بالا می‌آید و سپس API/SPA سرو می‌شود؛
+  فقط `CAFEFLOW_DB_PASSWORD` را بدهید:
+  `docker run -e CAFEFLOW_DB_PASSWORD=secret ... quay.io/intelp917/cafeflow:0.2.8`.
   راهنمای کامل اجرا، HTTPS، پشتیبان/بازیابی، به‌روزرسانی و اندازهٔ هاست در `README.md` است.
-- Compose تک‌سرویسی: `infra/docker/compose.rust.yml`؛ SQLite پیش‌فرض است. در اولین اجرا
-  `cafeflow db setup` مهاجرت و seed را انجام می‌دهد. برای PostgreSQL
-  `DB_DRIVER=postgres` و `DATABASE_URL` را تنظیم کنید؛ سرور PostgreSQL سرویس جداگانه است.
+- Compose تک‌سرویسی: `infra/docker/compose.rust.yml`. entrypoint این کارها را انجام می‌دهد:
+  `initdb` (اگر `PGDATA` خالی است) → اجرای `pgrust` روی `127.0.0.1:5439` → ساخت دیتابیس →
+  `cafeflow db setup` → `cafeflow serve`. همه‌چیز زیر `/app/data` است و با UID `1000` اجرا می‌شود.
   `SESSION_COOKIE_SECURE` پیش‌فرض `true` است؛ فقط برای آزمون سادهٔ HTTP روی شبکهٔ محلی آن را
   صریحاً `false` کنید.
-- کپی داده از SQLite موجود به PostgreSQL تازه (بدون تغییر فایل مبدأ):
-
-```bash
-DB_DRIVER=postgres DATABASE_URL=postgres://user:pass@host/cafeflow cargo run -p cafeflow-api -- db migrate
-DB_DRIVER=sqlite DATABASE_PATH=/path/to/cafeflow.db POSTGRES_URL=postgres://user:pass@host/cafeflow \
-  cargo run -p cafeflow-api -- db migrate-to-postgres --dry-run
-# پس از بررسی پیش‌نمایش (مقصد باید تازه باشد):
-DB_DRIVER=sqlite DATABASE_PATH=/path/to/cafeflow.db POSTGRES_URL=postgres://user:pass@host/cafeflow \
-  cargo run -p cafeflow-api -- db migrate-to-postgres
-```
-
-- فرمان کپی، مقصد غیرخالی را رد می‌کند. `--force` فقط وقتی مقصد را می‌خواهید بازنویسی کنید.
-- پشتیبان SQLite با همان باینری: `cafeflow backup` (خروجی در `CAFEFLOW_BACKUP_DIR`).
+- پشتیبان منطقی با همان باینری: `cafeflow db backup` → یک فایل JSONL در `CAFEFLOW_BACKUP_DIR`.
+  بازگردانی: `cafeflow db restore <file> --force` (بازگردانی داخل یک تراکنش انجام می‌شود).
+- دادهٔ SQLite نسخه‌های قدیمی خودکار خوانده نمی‌شود. اگر لازم است، ایمیج `0.2.7` را یک‌بار با
+  `db migrate-to-postgres --target <url>` اجرا کنید و بعد به `0.2.8` بروید.

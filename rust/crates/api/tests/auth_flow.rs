@@ -3,16 +3,15 @@ use std::path::PathBuf;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use cafeflow_api::{AppState, Config, build_router};
-use cafeflow_db::{Database, DbConfig, DbDriver, SeedOptions};
+use cafeflow_db::{DbConfig, SeedOptions};
 use tower::ServiceExt;
 
 fn config(root: &std::path::Path) -> Config {
     let db = DbConfig {
-        driver: DbDriver::Sqlite,
-        database_path: root.join("cafeflow.db"),
-        database_url: None,
+        database_url: String::new(),
+        search_path: None,
         pool_max: 1,
-        auto_migrate: true,
+        auto_migrate: false,
         data_directory: root.to_path_buf(),
     };
     Config {
@@ -35,7 +34,9 @@ fn config(root: &std::path::Path) -> Config {
 async fn test_app() -> (axum::Router, tempfile::TempDir) {
     let directory = tempfile::tempdir().expect("tempdir");
     let cfg = config(directory.path());
-    let database = Database::connect(&cfg.db).await.expect("db");
+    let database = cafeflow_db::testing::database_for_test("auth_flow")
+        .await
+        .expect("db");
     cafeflow_db::seed_database(
         &database,
         &SeedOptions {

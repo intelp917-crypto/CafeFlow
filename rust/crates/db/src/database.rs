@@ -1,60 +1,47 @@
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use include_dir::{Dir, include_dir};
+use serde_json::{Map, Value};
 use sqlx::any::AnyPoolOptions;
-use sqlx::{AnyPool, Row};
-use tracing::{info, warn};
+use sqlx::{AnyPool, Column, Row, ValueRef};
+use tracing::info;
 
-use crate::config::{DbConfig, DbDriver};
+use crate::config::{DbConfig, DRIVER};
 
-static SQLITE_MIGRATIONS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../migrations/sqlite");
-static POSTGRES_MIGRATIONS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../migrations/postgres");
+static MIGRATIONS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../migrations/postgres");
 
 #[derive(Clone)]
 pub struct Database {
     pub pool: AnyPool,
-    pub driver: DbDriver,
-    pub data_directory: std::path::PathBuf,
+    pub data_directory: PathBuf,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct BackupReport {
+    pub tables: usize,
+    pub rows: u64,
+    pub path: PathBuf,
 }
 
 impl Database {
     pub async fn connect(config: &DbConfig) -> Result<Self> {
         sqlx::any::install_default_drivers();
 
-        if config.driver == DbDriver::Sqlite
-            && let Some(parent) = config.database_path.parent()
-        {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("ساخت پوشه پایگاه داده: {}", parent.display()))?;
-        }
-
         let url = config.connection_url();
-        let mut options = AnyPoolOptions::new().max_connections(config.pool_max);
-        if config.driver == DbDriver::Sqlite {
-            options = options.after_connect(|connection, _meta| {
-                Box::pin(async move {
-                    for pragma in [
-                        "PRAGMA journal_mode = WAL",
-                        "PRAGMA foreign_keys = ON",
-                        "PRAGMA busy_timeout = 5000",
-                        "PRAGMA synchronous = NORMAL",
-                    ] {
-                        sqlx::query(pragma).execute(&mut *connection).await?;
-                    }
-                    Ok(())
-                })
-            });
-        }
-
-        let pool = options
+        let pool = AnyPoolOptions::new()
+            .max_connections(config.pool_max)
             .connect(&url)
             .await
-            .with_context(|| format!("اتصال به پایگاه داده ({}): {url}", config.driver.as_str()))?;
+            .with_context(|| {
+                format!(
+                    "اتصال به پایگاه داده ({DRIVER}). مقدار DATABASE_URL و بالا بودن سرور را بررسی کنید."
+                )
+            })?;
 
         let database = Self {
             pool,
-            driver: config.driver,
             data_directory: config.data_directory.clone(),
         };
 
@@ -85,11 +72,7 @@ impl Database {
             .map(|row| row.get::<String, _>("name"))
             .collect();
 
-        let directory = match self.driver {
-            DbDriver::Sqlite => &SQLITE_MIGRATIONS,
-            DbDriver::Postgres => &POSTGRES_MIGRATIONS,
-        };
-        let mut files: Vec<_> = directory
+        let mut files: Vec<_> = MIGRATIONS
             .files()
             .filter(|file| {
                 file.path()
@@ -114,7 +97,7 @@ impl Database {
             let sql = file
                 .contents_utf8()
                 .ok_or_else(|| anyhow!("مهاجرت {name} UTF-8 نیست"))?;
-            info!("اعمال مهاجرت {} ({})", name, self.driver.as_str());
+            info!("اعمال مهاجرت {} ({DRIVER})", name);
 
             let mut transaction = self.pool.begin().await.context("شروع تراکنش مهاجرت")?;
             sqlx::raw_sql(sql)
@@ -142,18 +125,12 @@ impl Database {
     }
 
     pub async fn table_count(&self) -> Result<i64> {
-        let row = match self.driver {
-            DbDriver::Sqlite => {
-                sqlx::query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'")
-                    .fetch_one(&self.pool)
-                    .await?
-            }
-            DbDriver::Postgres => sqlx::query(
-                "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = 'public'",
-            )
-            .fetch_one(&self.pool)
-            .await?,
-        };
+        let row = sqlx::query(
+            "SELECT COUNT(*) AS n FROM information_schema.tables
+              WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'",
+        )
+        .fetch_one(&self.pool)
+        .await?;
         Ok(row.get::<i64, _>("n"))
     }
 
@@ -163,21 +140,209 @@ impl Database {
         Ok(())
     }
 
-    /// Consistent SQLite copy. PostgreSQL deployments should use pg_dump or a
-    /// managed snapshot; this command refuses rather than pretending.
-    pub async fn backup_sqlite(&self, target: &Path) -> Result<()> {
-        if self.driver != DbDriver::Sqlite {
-            warn!("backup داخلی فقط برای SQLite است؛ برای PostgreSQL از pg_dump استفاده کنید.");
-            return Err(anyhow!("backup داخلی برای PostgreSQL پیاده‌سازی نشده است."));
-        }
+    /// Writes every table into one JSON-lines file. The image ships no
+    /// `pg_dump`, so this keeps a portable logical copy inside the volume.
+    pub async fn backup_json(&self, target: &Path) -> Result<BackupReport> {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let escaped = target.to_string_lossy().replace('\'', "''");
-        sqlx::raw_sql(&format!("VACUUM INTO '{escaped}'"))
-            .execute(&self.pool)
-            .await
-            .context("ساخت نسخه پشتیبان SQLite")?;
-        Ok(())
+        let tables = self.table_names().await?;
+        let mut file = std::io::BufWriter::new(std::fs::File::create(target)?);
+
+        writeln!(
+            file,
+            "{}",
+            Value::Object(Map::from_iter([
+                ("cafeflowBackup".to_string(), Value::from(1)),
+                ("version".to_string(), Value::from(1)),
+                ("driver".to_string(), Value::from(DRIVER)),
+                ("createdAt".to_string(), Value::from(crate::password::now_iso())),
+            ]))
+        )?;
+
+        let mut report = BackupReport {
+            tables: tables.len(),
+            rows: 0,
+            path: target.to_path_buf(),
+        };
+
+        for table in tables {
+            writeln!(
+                file,
+                "{}",
+                Value::Object(Map::from_iter([("table".to_string(), Value::from(table.clone()))]))
+            )?;
+            let rows = sqlx::query(&format!("SELECT * FROM {}", quote(&table)))
+                .fetch_all(&self.pool)
+                .await
+                .with_context(|| format!("خواندن جدول {table} برای پشتیبان"))?;
+            for row in rows {
+                let mut object = Map::new();
+                for column in row.columns() {
+                    let name = column.name();
+                    object.insert(name.to_string(), column_json(&row, name));
+                }
+                writeln!(file, "{}", Value::Object(object))?;
+                report.rows += 1;
+            }
+        }
+        file.flush()?;
+        Ok(report)
     }
+
+    /// Loads a file written by [`Database::backup_json`]. With `force` the
+    /// existing rows are removed first; otherwise tables must be empty.
+    pub async fn restore_json(&self, source: &Path, force: bool) -> Result<BackupReport> {
+        let contents = std::fs::read_to_string(source)
+            .with_context(|| format!("خواندن فایل پشتیبان: {}", source.display()))?;
+        let mut table: Option<String> = None;
+        let mut report = BackupReport {
+            path: source.to_path_buf(),
+            ..Default::default()
+        };
+
+        let mut transaction = self.pool.begin().await.context("شروع تراکنش بازگردانی")?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *transaction)
+            .await
+            .context("خاموش کردن موقت بررسی کلید خارجی")?;
+
+        for line in contents.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let value: Value = serde_json::from_str(line)
+                .with_context(|| format!("خط نامعتبر در فایل پشتیبان: {line:.80}"))?;
+            if value.get("cafeflowBackup").is_some() {
+                continue;
+            }
+            if let Some(name) = value.get("table").and_then(Value::as_str) {
+                let name = name.to_string();
+                if force {
+                    sqlx::query(&format!("DELETE FROM {}", quote(&name)))
+                        .execute(&mut *transaction)
+                        .await
+                        .with_context(|| format!("پاک کردن جدول {name}"))?;
+                } else {
+                    let row = sqlx::query(&format!("SELECT COUNT(*) AS n FROM {}", quote(&name)))
+                        .fetch_one(&mut *transaction)
+                        .await
+                        .with_context(|| format!("جدول {name} در پایگاه داده نیست"))?;
+                    let count: i64 = row.get("n");
+                    if count > 0 {
+                        anyhow::bail!(
+                            "جدول {name} خالی نیست ({count} ردیف). با --force داده‌ها را پاک کنید."
+                        );
+                    }
+                }
+                report.tables += 1;
+                table = Some(name);
+                continue;
+            }
+            let Some(name) = table.as_deref() else {
+                anyhow::bail!("ردیف بدون سرآیند جدول در فایل پشتیبان");
+            };
+            let object = value
+                .as_object()
+                .ok_or_else(|| anyhow!("ردیف جدول {name} شیء JSON نیست"))?;
+            if let Some(statement) = insert_statement(name, object) {
+                sqlx::query(&statement)
+                    .execute(&mut *transaction)
+                    .await
+                    .with_context(|| format!("درج ردیف در {name}"))?;
+                report.rows += 1;
+            }
+        }
+
+        sqlx::query("SET LOCAL session_replication_role = origin")
+            .execute(&mut *transaction)
+            .await
+            .ok();
+        transaction.commit().await.context("ثبت بازگردانی")?;
+        Ok(report)
+    }
+
+    async fn table_names(&self) -> Result<Vec<String>> {
+        let rows = sqlx::query(
+            "SELECT table_name::text AS table_name FROM information_schema.tables
+              WHERE table_schema = current_schema()
+                AND table_type = 'BASE TABLE'
+                AND table_name NOT IN ('schema_migrations', '__drizzle_migrations')
+              ORDER BY table_name",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("خواندن فهرست جدول‌ها")?;
+        Ok(rows.iter().map(|row| row.get("table_name")).collect())
+    }
+}
+
+fn column_json(row: &sqlx::any::AnyRow, name: &str) -> Value {
+    let raw = match row.try_get_raw(name) {
+        Ok(raw) => raw,
+        Err(_) => return Value::Null,
+    };
+    if raw.is_null() {
+        return Value::Null;
+    }
+    if let Ok(value) = row.try_get::<i64, _>(name) {
+        return Value::from(value);
+    }
+    if let Ok(value) = row.try_get::<bool, _>(name) {
+        return Value::Bool(value);
+    }
+    if let Ok(value) = row.try_get::<f64, _>(name) {
+        return Value::from(value);
+    }
+    if let Ok(value) = row.try_get::<String, _>(name) {
+        return Value::String(value);
+    }
+    if let Ok(value) = row.try_get::<Vec<u8>, _>(name) {
+        return Value::from(base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            value,
+        ));
+    }
+    Value::Null
+}
+
+fn insert_statement(table: &str, row: &Map<String, Value>) -> Option<String> {
+    if row.is_empty() {
+        return None;
+    }
+    let columns = row
+        .keys()
+        .map(|column| quote(column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let values = row
+        .values()
+        .map(literal)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "INSERT INTO {} ({columns}) VALUES ({values})",
+        quote(table)
+    ))
+}
+
+fn literal(value: &Value) -> String {
+    match value {
+        Value::Null => "NULL".to_string(),
+        Value::Bool(value) => {
+            if *value {
+                "TRUE".to_string()
+            } else {
+                "FALSE".to_string()
+            }
+        }
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => format!("'{}'", text.replace('\'', "''")),
+        other => format!("'{}'", other.to_string().replace('\'', "''")),
+    }
+}
+
+fn quote(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

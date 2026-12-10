@@ -1,19 +1,19 @@
-# CafeFlow single-image runtime: one Rust binary serves API, WebSocket
-# endpoints, uploaded media and the built SPA on one port.
+# CafeFlow single-image runtime: pgrust (PostgreSQL in Rust) + the Rust API and
+# the built SPA all run inside one container on one port.
 #
-# Build:  docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.7 .
+# Build:  docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.8 .
 # Run:    docker compose -f infra/docker/compose.rust.yml up -d
 #
-# Node is used only in the web build stage. The final image contains no Node,
-# no nginx and no package manager installation step at runtime.
+# Node is used only in the web build stage. The final image contains no Node and
+# no nginx. The database server is pgrust, which is wire compatible with
+# PostgreSQL 18; the SQLx client speaks the normal Postgres protocol.
 #
-# The default bases are Docker Hub images (cgr.dev answered 403, so the
-# minimal Chainguard bases are no longer the default). Override any of the
-# three image arguments for another trusted mirror, for example:
+# The base images are Docker Hub images because cgr.dev answered 403. Override
+# any of them for another trusted mirror, for example:
 #   docker build --build-arg RUST_IMAGE=cgr.dev/chainguard/rust:latest ...
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG RUST_IMAGE=rust:1-bookworm
-ARG RUNTIME_IMAGE=debian:bookworm-slim
+ARG PGRUST_IMAGE=malisper/pgrust:v0.2
 
 FROM ${NODE_IMAGE} AS web-build
 USER root
@@ -39,7 +39,10 @@ WORKDIR /app/rust
 COPY rust ./
 RUN cargo build --release --locked --bin cafeflow
 
-FROM ${RUNTIME_IMAGE} AS runtime
+# pgrust ships a full PostgreSQL 18 install (initdb, psql, libs) plus its own
+# server binary, so it is the runtime base. The app and the database both run
+# as uid 1000, which keeps one volume usable without a root chown step.
+FROM ${PGRUST_IMAGE} AS runtime
 USER root
 
 RUN apt-get update \
@@ -53,12 +56,10 @@ COPY --from=rust-build /app/rust/target/release/cafeflow /usr/local/bin/cafeflow
 COPY --from=web-build /app/apps/web/dist /app/public
 COPY infra/docker/entrypoint.sh /usr/local/bin/cafeflow-entrypoint
 
-# The old Node image used uid 1000 for its `node` user, so an existing named
-# volume mounted at /app/data keeps the same ownership when it is upgraded.
-RUN mkdir -p /app/data/backups /app/data/print-output \
+RUN mkdir -p /app/data/backups /app/data/pg /app/data/pg-sock \
     && sed -i 's/\r$//' /usr/local/bin/cafeflow-entrypoint \
     && chmod 755 /usr/local/bin/cafeflow-entrypoint \
-    && chown -R 1000:1000 /app
+    && chown -R 1000:1000 /app /home/cafeflow
 
 USER 1000
 ENV APP_ENV=production \
@@ -67,14 +68,14 @@ ENV APP_ENV=production \
     WEB_ROOT=/app/public \
     CAFEFLOW_DATA_DIR=/app/data \
     CAFEFLOW_BACKUP_DIR=/app/data/backups \
-    DB_DRIVER=sqlite \
+    PGDATA=/app/data/pg \
     DB_AUTO_MIGRATE=true
 
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:3000/api/v1/health" >/dev/null || exit 1
 
-# The entrypoint runs `cafeflow db setup` once per container start (idempotent)
-# so git-based hosts such as Liara need no custom start command.
+# The entrypoint starts pgrust, waits for it, creates the database once, runs
+# `cafeflow db setup` (idempotent) and then serves the app.
 ENTRYPOINT ["/usr/local/bin/cafeflow-entrypoint"]
 CMD ["serve"]

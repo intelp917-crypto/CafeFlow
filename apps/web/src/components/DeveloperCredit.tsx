@@ -1,18 +1,16 @@
 import { useEffect, useRef } from 'react';
-import { Globe, PhoneCall } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { animate, stagger } from 'animejs';
 
 const WEBSITE_URL = 'https://rahvandev.ir/';
 const TEAM_NAME = 'تیم برنامه‌نویسی رهوان';
 const WEBSITE_DISPLAY = 'rahvandev.ir';
-const PHONE_DISPLAY = '09023363676';
-const PHONE_HREF = 'tel:+989023363676';
 
 /**
  * A small, self-contained signature credit. The business app never depends on
- * it; it is only a quiet credit with a link to the development team's website
- * and a tap-to-call number. The entrance is animated with anime.js and is skipped when the
- * visitor asks for reduced motion.
+ * it; it is only a quiet credit with a link to the development team's website.
+ * The entrance is animated with anime.js and is skipped when the visitor asks
+ * for reduced motion.
  */
 export function DeveloperCredit({
   className = '',
@@ -124,19 +122,6 @@ export function DeveloperCredit({
           
             
           
-        </a>
-        <span className={dark ? 'text-cream/30' : 'text-line'} aria-hidden="true">·</span>
-        <a
-          href={PHONE_HREF}
-          onMouseEnter={lift}
-          onMouseLeave={settle}
-          aria-label="تماس مستقیم با ۰۹۰۲۳۳۶۳۶۷۶"
-          title="تماس مستقیم"
-          className={`num inline-flex items-center gap-1 font-semibold ${strong}`}
-          dir="ltr"
-        >
-          <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
-          {PHONE_DISPLAY}
         </a>
       </p>
     </div>

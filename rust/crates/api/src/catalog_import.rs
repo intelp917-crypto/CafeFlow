@@ -9,7 +9,15 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use cafeflow_domain::persian::{normalize_for_search, normalize_persian};
 use serde::{Deserialize, Serialize};
-use sqlx::{Any, QueryBuilder, Row};
+use sqlx::Row;
+
+/// One dynamically built `UPDATE products` value. The statement is assembled
+/// with explicit `$n` placeholders, which both SQLite and PostgreSQL accepted
+/// before but only PostgreSQL is supported now.
+enum ImportBind {
+    Int(i64),
+    Text(String),
+}
 use uuid::Uuid;
 
 use crate::auth::{require_auth, session_has_permission};
@@ -535,44 +543,86 @@ async fn apply_import(
         }
 
         if let Some(product_id) = plan.existing_product_id.as_deref() {
-            let mut builder: QueryBuilder<Any> = QueryBuilder::new("UPDATE products SET ");
-            {
-                let mut separated = builder.separated(", ");
-                if let Some(price) = plan.price {
-                    separated.push("base_price = ");
-                    separated.push_bind_unseparated(validate_price(price, "قیمت", false)?);
-                }
-                if let Some(description) = plan.description_fa.as_deref() {
-                    separated.push("description_fa = ");
-                    separated.push_bind_unseparated(description.to_string());
-                }
-                if let Some(department) = plan.department_id.as_deref() {
-                    separated.push("department_id = ");
-                    separated.push_bind_unseparated(department.to_string());
-                }
-                if let Some(prep) = plan.prep_minutes {
-                    separated.push("prep_minutes = ");
-                    separated.push_bind_unseparated(prep);
-                }
-                if let Some(image) = plan.image_url.as_deref() {
-                    separated.push("image_url = ");
-                    separated.push_bind_unseparated(image.to_string());
-                }
-                if let Some(available) = plan.is_available {
-                    separated.push("is_available = ");
-                    separated.push_bind_unseparated(i64::from(available));
-                }
-                if let Some(active) = plan.is_active {
-                    separated.push("is_active = ");
-                    separated.push_bind_unseparated(i64::from(active));
-                }
-                separated.push("updated_at = ");
-                separated.push_bind_unseparated(now.clone());
+            let mut sets: Vec<String> = Vec::new();
+            let mut binds: Vec<ImportBind> = Vec::new();
+            let set = |sets: &mut Vec<String>, binds: &mut Vec<ImportBind>, column: &str, value: ImportBind| {
+                sets.push(format!("{column} = ${}", binds.len() + 1));
+                binds.push(value);
+            };
+            if let Some(price) = plan.price {
+                set(
+                    &mut sets,
+                    &mut binds,
+                    "base_price",
+                    ImportBind::Int(validate_price(price, "قیمت", false)?),
+                );
             }
-            builder
-                .push(" WHERE id = ")
-                .push_bind(product_id.to_string());
-            builder.build().execute(&mut *tx).await.map_err(db_error)?;
+            if let Some(description) = plan.description_fa.as_deref() {
+                set(
+                    &mut sets,
+                    &mut binds,
+                    "description_fa",
+                    ImportBind::Text(description.to_string()),
+                );
+            }
+            if let Some(department) = plan.department_id.as_deref() {
+                set(
+                    &mut sets,
+                    &mut binds,
+                    "department_id",
+                    ImportBind::Text(department.to_string()),
+                );
+            }
+            if let Some(prep) = plan.prep_minutes {
+                set(&mut sets, &mut binds, "prep_minutes", ImportBind::Int(prep));
+            }
+            if let Some(image) = plan.image_url.as_deref() {
+                set(
+                    &mut sets,
+                    &mut binds,
+                    "image_url",
+                    ImportBind::Text(image.to_string()),
+                );
+            }
+            if let Some(available) = plan.is_available {
+                set(
+                    &mut sets,
+                    &mut binds,
+                    "is_available",
+                    ImportBind::Int(i64::from(available)),
+                );
+            }
+            if let Some(active) = plan.is_active {
+                set(
+                    &mut sets,
+                    &mut binds,
+                    "is_active",
+                    ImportBind::Int(i64::from(active)),
+                );
+            }
+            set(
+                &mut sets,
+                &mut binds,
+                "updated_at",
+                ImportBind::Text(now.clone()),
+            );
+            let sql = format!(
+                "UPDATE products SET {} WHERE id = ${}",
+                sets.join(", "),
+                binds.len() + 1
+            );
+            let mut query = sqlx::query(&sql);
+            for value in binds {
+                query = match value {
+                    ImportBind::Int(value) => query.bind(value),
+                    ImportBind::Text(value) => query.bind(value),
+                };
+            }
+            query
+                .bind(product_id.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
             continue;
         }
 

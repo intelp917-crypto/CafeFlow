@@ -1,25 +1,13 @@
-use cafeflow_db::{Database, DbConfig, DbDriver, SeedOptions};
-
-fn config(root: &std::path::Path) -> DbConfig {
-    DbConfig {
-        driver: DbDriver::Sqlite,
-        database_path: root.join("cafeflow.db"),
-        database_url: None,
-        pool_max: 1,
-        auto_migrate: false,
-        data_directory: root.to_path_buf(),
-    }
-}
+use cafeflow_db::SeedOptions;
 
 #[tokio::test]
-async fn fresh_sqlite_migrations_and_seed_are_idempotent() {
-    let directory = tempfile::tempdir().unwrap();
-    let database = Database::connect(&config(directory.path())).await.unwrap();
+async fn fresh_migrations_and_seed_are_idempotent() {
+    let database = cafeflow_db::testing::database_for_test("db_migrations")
+        .await
+        .unwrap();
 
-    let applied = database.migrate().await.unwrap();
-    assert_eq!(applied.len(), 17);
-    assert!(database.migrate().await.unwrap().is_empty());
     assert_eq!(database.table_count().await.unwrap(), 74);
+    assert!(database.migrate().await.unwrap().is_empty());
 
     let options = SeedOptions {
         admin_username: "admin".to_string(),
@@ -54,9 +42,9 @@ async fn fresh_sqlite_migrations_and_seed_are_idempotent() {
 
 #[tokio::test]
 async fn demo_menu_seed_creates_a_ready_to_order_catalog() {
-    let directory = tempfile::tempdir().unwrap();
-    let database = Database::connect(&config(directory.path())).await.unwrap();
-    database.migrate().await.unwrap();
+    let database = cafeflow_db::testing::database_for_test("db_demo_menu")
+        .await
+        .unwrap();
 
     let options = SeedOptions {
         admin_username: "admin".to_string(),

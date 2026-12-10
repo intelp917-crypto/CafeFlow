@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use cafeflow_api::{AppState, Config, build_router};
-use cafeflow_db::{Database, DbConfig, SeedOptions};
+use cafeflow_db::{Database, SeedOptions};
 use clap::{Parser, Subcommand};
 use time::OffsetDateTime;
 use tokio::net::TcpListener;
@@ -25,7 +25,7 @@ enum Action {
         #[command(subcommand)]
         command: DbAction,
     },
-    /// Write a consistent SQLite backup into $CAFEFLOW_BACKUP_DIR.
+    /// Write a logical PostgreSQL backup into $CAFEFLOW_BACKUP_DIR.
     Backup,
 }
 
@@ -34,14 +34,13 @@ enum DbAction {
     Migrate,
     Seed,
     Setup,
-    /// Copy an existing SQLite database into an empty, migrated PostgreSQL database.
-    MigrateToPostgres {
-        /// PostgreSQL URL; defaults to POSTGRES_URL.
-        #[arg(long)]
-        target: Option<String>,
-        #[arg(long)]
-        dry_run: bool,
-        /// Delete rows already in the target (including migration defaults).
+    /// Write every table into one JSON-lines file in $CAFEFLOW_BACKUP_DIR.
+    Backup,
+    /// Load a JSON-lines backup file written by `db backup`.
+    Restore {
+        /// Backup file to load.
+        file: PathBuf,
+        /// Delete rows that are already in the database first.
         #[arg(long)]
         force: bool,
     },
@@ -81,7 +80,7 @@ async fn serve() -> Result<()> {
         "CafeFlow API روی http://{} آماده است (prefix={}, db={}, data={})",
         address,
         config.api_prefix,
-        config.db.driver.as_str(),
+        cafeflow_db::DRIVER,
         config.data_directory.display()
     );
     axum::serve(
@@ -124,45 +123,24 @@ async fn database_command(command: DbAction) -> Result<()> {
                 }
             );
         }
-        DbAction::MigrateToPostgres {
-            target,
-            dry_run,
-            force,
-        } => {
-            let target_url = target
-                .or_else(|| std::env::var("POSTGRES_URL").ok())
-                .filter(|value| !value.trim().is_empty())
-                .context("مقصد PostgreSQL را با --target یا POSTGRES_URL مشخص کنید.")?;
-            let target_config = DbConfig {
-                driver: cafeflow_db::DbDriver::Postgres,
-                database_path: config.db.database_path.clone(),
-                database_url: Some(target_url),
-                pool_max: 5,
-                auto_migrate: !dry_run,
-                data_directory: config.data_directory.clone(),
-            };
-            let target_database = Database::connect(&target_config).await?;
-            let report =
-                cafeflow_db::copy_sqlite_to_postgres(&database, &target_database, dry_run, force)
-                    .await?;
+        DbAction::Backup => {
+            let path = backup_file(&config)?;
+            let report = database.backup_json(&path).await?;
             println!(
-                "{} {} جدول و {} ردیف{}",
-                if dry_run {
-                    "ℹ️ پیش‌نمایش:"
-                } else {
-                    "✅ کپی شد:"
-                },
+                "✅ پشتیبان ساخته شد: {} ({} جدول، {} ردیف)",
+                report.path.display(),
                 report.tables,
-                report.rows,
-                if dry_run {
-                    " (هیچ تغییری اعمال نشد)"
-                } else {
-                    ""
-                }
+                report.rows
             );
-            for (table, count) in report.per_table {
-                println!("   {table}: {count}");
-            }
+        }
+        DbAction::Restore { file, force } => {
+            let report = database.restore_json(&file, force).await?;
+            println!(
+                "✅ بازگردانی شد: {} ({} جدول، {} ردیف)",
+                file.display(),
+                report.tables,
+                report.rows
+            );
         }
     }
     Ok(())
@@ -198,18 +176,27 @@ async fn seed(database: &Database) -> Result<bool> {
 async fn backup() -> Result<()> {
     let config = Config::from_env()?;
     let database = Database::connect(&config.db).await?;
+    let target = backup_file(&config)?;
+    let report = database.backup_json(&target).await?;
+    println!(
+        "✅ پشتیبان ساخته شد: {} ({} جدول، {} ردیف)",
+        report.path.display(),
+        report.tables,
+        report.rows
+    );
+    Ok(())
+}
+
+fn backup_file(config: &Config) -> Result<PathBuf> {
     std::fs::create_dir_all(&config.backup_directory)?;
     let stamp = OffsetDateTime::now_utc()
         .format(time::macros::format_description!(
             "[year][month][day]-[hour][minute][second]"
         ))
         .context("timestamp")?;
-    let target: PathBuf = config
+    Ok(config
         .backup_directory
-        .join(format!("cafeflow-{stamp}.sqlite"));
-    database.backup_sqlite(&target).await?;
-    println!("✅ پشتیبان ساخته شد: {}", target.display());
-    Ok(())
+        .join(format!("cafeflow-{stamp}.jsonl")))
 }
 
 fn env_bool(name: &str, fallback: bool) -> bool {

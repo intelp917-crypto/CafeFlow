@@ -3,7 +3,7 @@ use std::path::Path;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use cafeflow_api::{AppState, Config, build_router};
-use cafeflow_db::{Database, DbConfig, DbDriver, SeedOptions};
+use cafeflow_db::{DbConfig, SeedOptions};
 use tower::ServiceExt;
 
 const INSTALL_KEY: &str = "P70w4EslWwiFvmay6Bs1";
@@ -23,11 +23,10 @@ fn config(root: &Path) -> Config {
         login_max_attempts: 5,
         login_lock_minutes: 15,
         db: DbConfig {
-            driver: DbDriver::Sqlite,
-            database_path: root.join("cafeflow.db"),
-            database_url: None,
+            database_url: String::new(),
+            search_path: None,
             pool_max: 1,
-            auto_migrate: true,
+            auto_migrate: false,
             data_directory: root.to_path_buf(),
         },
     }
@@ -36,7 +35,9 @@ fn config(root: &Path) -> Config {
 async fn app_without_admin() -> (axum::Router, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
     let cfg = config(directory.path());
-    let database = Database::connect(&cfg.db).await.unwrap();
+    let database = cafeflow_db::testing::database_for_test("setup_flow")
+        .await
+        .unwrap();
     cafeflow_db::seed_database(
         &database,
         &SeedOptions {

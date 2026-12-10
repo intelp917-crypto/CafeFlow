@@ -21,11 +21,11 @@ cargo run --release -- serve
 |---|---|
 | [راهنمای فارسی](#فارسی) | [English guide](#english) |
 
-- ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.2.7` (و تگ کوتاه `latest`)
-- digest برای پین‌کردن: `sha256:6111f3d91e596c6e521a4c85f61a21496bbac859d16489279aa3dd4fd838a27c`
+- ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.2.8` (و تگ کوتاه `latest`)
+- digest برای پین‌کردن: `sha256:560aaa7fd5d74c7fa170abe51993b255dd86c6177224f6124ffc19c1974c4145`
 - پورت پیش‌فرض: `3000` (فقط یک پورت برای API + SPA + WebSocket + رسانه)
-- پایگاه داده پیش‌فرض: SQLite روی `/app/data` — بدون سرویس جانبی
-- گزینهٔ جایگزین: PostgreSQL ۱۷+ با `DB_DRIVER=postgres`
+- پایگاه داده: pgrust (سازگار با PostgreSQL ۱۸) داخل همان کانتینر، داده روی `/app/data` — بدون سرویس جانبی
+- تنها حالت پایگاه داده: PostgreSQL؛ SQLite دیگر وجود ندارد
 
 ---
 
@@ -60,18 +60,18 @@ CafeFlow کل چرخهٔ یک کافه/رستوران را در یک برنام�
                     │   • /ws/games     WebSocket بازی‌ها                                │
                     │   • /assets /images /scenes /videos   فایل‌های SPA                 │
                     │   • fallback      index.html برای مسیرهای SPA                      │
-                    │   • /app/data     SQLite + آپلودها + پشتیبان‌ها (volume)           │
+                    │   • /app/data     pgrust + آپلودها + پشتیبان‌ها (volume)           │
                     └──────────────────────────────────────────────────────────────────┘
                                         │
                                         ▼
-                              quay.io/intelp917/cafeflow:0.2.7
+                              quay.io/intelp917/cafeflow:0.2.8
 ```
 
 - ایمیج نهایی بر پایهٔ Debian است و **Node و nginx ندارد**؛ فقط باینری، فایل‌های SPA و ابزارهای پایهٔ Debian
   (`curl` برای healthcheck) در آن است. Node فقط در مرحلهٔ build برای ساخت SPA استفاده می‌شود.
-- کاربر اجرا: UID/GID `1000`؛ پورت داخلی `3000`؛ حجم ایمیج حدود **۲۱۱ مگابایت**
+- کاربر اجرا: UID/GID `1000`؛ پورت داخلی `3000`؛ حجم ایمیج حدود **۸۱۰ مگابایت** (پایهٔ آن pgrust است و PostgreSQL 18 کامل را همراه دارد)
   (باینری `cafeflow` ≈ ۳۴MB و SPA ≈ ۷۸MB).
-- فقط یک پروسهٔ API وجود دارد: **با SQLite و بازی‌های درون‌حافظه‌ای، چند نمونهٔ هم‌زمان روی یک volume پشتیبانی نمی‌شود.**
+- پایگاه داده `pgrust` است و در همان کانتینر اجرا می‌شود: **چند نمونهٔ هم‌زمان روی یک volume پشتیبانی نمی‌شود** (بازی‌ها هم در حافظهٔ همان پروسه‌اند).
 
 ## ۳. پیش‌نیازها
 
@@ -83,12 +83,12 @@ CafeFlow کل چرخهٔ یک کافه/رستوران را در یک برنام�
 | RAM | ۱ گیگابایت | **۲ گیگابایت** |
 | دیسک | ۱۰ گیگابایت SSD | **۴۰ گیگابایت NVMe** |
 | شبکه | دسترسی خروجی برای pull ایمیج | IP ثابت + دامنه + HTTPS |
-| اختیاری | PostgreSQL 17 (اگر SQLite کافی نیست) | ۴ vCPU / ۸GB / ۸۰GB جداگانه |
+| اختیاری | — | ۴ vCPU / ۸GB / ۸۰GB |
 
-**چرا این اعداد؟** ایمیج ≈۲۴۳MB است و هر به‌روزرسانی یک لایهٔ تازه می‌آورد؛ SQLite و آپلودها روی دیسک رشد می‌کنند؛
+**چرا این اعداد؟** ایمیج ≈۸۱۰MB است و هر به‌روزرسانی یک لایهٔ تازه می‌آورد؛ دیتابیس و آپلودها روی دیسک رشد می‌کنند؛
 پشتیبان روزانه هم همان دیسک را مصرف می‌کند. بار پردازشی یک کافه (چند ده کاربر هم‌زمان) با یک هستهٔ Rust
-و SQLite راحت پاسخ می‌دهد؛ ۲ هسته/۲GB برای پشتیبان‌گیری، به‌روزرسانی بدون فشار و رشد آیندهٔ منو/بازی است.
-برای چند شعبه یا چند نمونهٔ API هم‌زمان به PostgreSQL و ۴ هسته/۸GB بروید.
+و pgrust راحت پاسخ می‌دهد؛ ۲ هسته/۲GB برای پشتیبان‌گیری، به‌روزرسانی بدون فشار و رشد آیندهٔ منو/بازی است.
+برای چند شعبه یا چند نمونهٔ API هم‌زمان به ۴ هسته/۸GB بروید.
 
 > اگر bind mount به‌جای named volume استفاده می‌کنید، مالکیت پوشه باید `1000:1000` باشد:
 > `sudo chown -R 1000:1000 /srv/cafeflow`
@@ -108,13 +108,14 @@ docker run -d --name cafeflow \
   -e APP_ENV=production \
   -e SEED_DEMO_STAFF=false \
   -e SEED_DEMO_MENU=true \
+  -e CAFEFLOW_DB_PASSWORD=CHANGE_ME_DB_PASSWORD \
   -e SESSION_COOKIE_SECURE=false \
   -v cafeflow_data:/app/data \
-  quay.io/intelp917/cafeflow:0.2.7
+  quay.io/intelp917/cafeflow:0.2.8
 
 # ۳) بررسی
 curl -s http://127.0.0.1:8080/api/v1/health
-# {"status":"ok","database":"ok","databaseDriver":"sqlite","version":"0.2.7",...}
+# {"status":"ok","database":"ok","databaseDriver":"postgres","version":"0.2.8",...}
 ```
 
 سپس `http://SERVER-IP:8080/staff/login` را باز کنید.
@@ -129,7 +130,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 ```yaml
 services:
   cafeflow:
-    image: quay.io/intelp917/cafeflow:0.2.7
+    image: quay.io/intelp917/cafeflow:0.2.8
     container_name: cafeflow
     restart: unless-stopped
     environment:
@@ -137,7 +138,7 @@ services:
       PORT: "3000"
       CAFEFLOW_DATA_DIR: /app/data
       CAFEFLOW_BACKUP_DIR: /app/data/backups
-      DB_DRIVER: sqlite
+      CAFEFLOW_DB_PASSWORD: CHANGE_ME_DB_PASSWORD   # رمز داخلی pgrust؛ بیرون از کانتینر منتشر نمی‌شود
       DB_AUTO_MIGRATE: "true"
       SESSION_COOKIE_SECURE: "true"     # HTTPS اجباری؛ برای آزمایش HTTP موقتاً false
       SESSION_TTL_HOURS: "168"
@@ -183,7 +184,7 @@ CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api --
 # یا ساخت همان ایمیج تولیدی:
 cd ..
 docker build -f infra/docker/Dockerfile.rust \
-  -t cafeflow:0.2.7 -t quay.io/intelp917/cafeflow:0.2.7 .
+  -t cafeflow:0.2.8 -t quay.io/intelp917/cafeflow:0.2.8 .
 ```
 
 ## ۵. اولین ورود
@@ -369,13 +370,13 @@ environment:
 docker run --rm -v cafeflow_data:/app/data --network host \
   -e DB_DRIVER=sqlite -e CAFEFLOW_DATA_DIR=/app/data \
   -e POSTGRES_URL='postgres://cafeflow:pass@127.0.0.1:5432/cafeflow' \
-  quay.io/intelp917/cafeflow:0.2.7 db migrate-to-postgres --dry-run
+  quay.io/intelp917/cafeflow:0.2.8 db migrate-to-postgres --dry-run
 
 # اجرای واقعی (مقصد باید خالی باشد)
 docker run --rm -v cafeflow_data:/app/data --network host \
   -e DB_DRIVER=sqlite -e CAFEFLOW_DATA_DIR=/app/data \
   -e POSTGRES_URL='postgres://cafeflow:pass@127.0.0.1:5432/cafeflow' \
-  quay.io/intelp917/cafeflow:0.2.7 db migrate-to-postgres
+  quay.io/intelp917/cafeflow:0.2.8 db migrate-to-postgres
 ```
 
 ## ۱۰. دستورهای باینری داخل ایمیج
@@ -399,7 +400,7 @@ docker exec cafeflow cafeflow --help
 # ۱) پشتیبان
 docker exec cafeflow cafeflow backup
 # ۲) دریافت نسخهٔ تازه (تگ دقیق را پین کنید)
-docker pull quay.io/intelp917/cafeflow:0.2.7
+docker pull quay.io/intelp917/cafeflow:0.2.8
 # ۳) بازسازی کانتینر با همان volume
 docker compose up -d          # یا: docker rm -f cafeflow && docker run ... (راه ۱)
 ```
@@ -550,14 +551,14 @@ calendar and the UI is RTL with Vazirmatn.
 
 ## 2. Image architecture
 
-Published image: `quay.io/intelp917/cafeflow:0.2.7` (also `:latest`), digest
-`sha256:6111f3d91e596c6e521a4c85f61a21496bbac859d16489279aa3dd4fd838a27c`.
+Published image: `quay.io/intelp917/cafeflow:0.2.8` (also `:latest`), digest
+`sha256:560aaa7fd5d74c7fa170abe51993b255dd86c6177224f6124ffc19c1974c4145`.
 
 One container runs one Rust/Axum process on port `3000` that serves the REST API (`/api/v1`), the
 game WebSocket (`/ws/games`), the built SPA (with history fallback) and uploaded media. The final
 image is Debian-based with **no Node and no nginx** (only the binary, the SPA and base Debian tools such as
 `curl`). It runs as UID/GID `1000`
-and weighs about **211 MB** (34 MB binary + 78 MB SPA). Node is used only in the build stage.
+and weighs about **810 MB** (the base is the pgrust image with a full PostgreSQL 18 install) (34 MB binary + 78 MB SPA). Node is used only in the build stage.
 
 Because SQLite and the in-memory game rooms live in the process, **run exactly one instance against
 one data volume**.
@@ -595,9 +596,10 @@ docker run -d --name cafeflow \
   -e APP_ENV=production \
   -e SEED_DEMO_STAFF=false \
   -e SEED_DEMO_MENU=true \
+  -e CAFEFLOW_DB_PASSWORD=CHANGE_ME_DB_PASSWORD \
   -e SESSION_COOKIE_SECURE=false \
   -v cafeflow_data:/app/data \
-  quay.io/intelp917/cafeflow:0.2.7
+  quay.io/intelp917/cafeflow:0.2.8
 
 curl -s http://127.0.0.1:8080/api/v1/health
 ```
@@ -612,7 +614,7 @@ Create `docker-compose.yml`:
 ```yaml
 services:
   cafeflow:
-    image: quay.io/intelp917/cafeflow:0.2.7
+    image: quay.io/intelp917/cafeflow:0.2.8
     container_name: cafeflow
     restart: unless-stopped
     environment:
@@ -620,7 +622,7 @@ services:
       PORT: "3000"
       CAFEFLOW_DATA_DIR: /app/data
       CAFEFLOW_BACKUP_DIR: /app/data/backups
-      DB_DRIVER: sqlite
+      CAFEFLOW_DB_PASSWORD: CHANGE_ME_DB_PASSWORD   # رمز داخلی pgrust؛ بیرون از کانتینر منتشر نمی‌شود
       DB_AUTO_MIGRATE: "true"
       SESSION_COOKIE_SECURE: "true"     # requires HTTPS; set false only for an HTTP trial
       SESSION_TTL_HOURS: "168"
@@ -661,7 +663,7 @@ CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api --
 Or build the production image yourself:
 
 ```bash
-docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.7 .
+docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.8 .
 ```
 
 ## 5. First login and seeding
@@ -798,7 +800,7 @@ Copy an existing SQLite database into an empty PostgreSQL database:
 docker run --rm -v cafeflow_data:/app/data --network host \
   -e DB_DRIVER=sqlite -e CAFEFLOW_DATA_DIR=/app/data \
   -e POSTGRES_URL='postgres://cafeflow:pass@127.0.0.1:5432/cafeflow' \
-  quay.io/intelp917/cafeflow:0.2.7 db migrate-to-postgres --dry-run
+  quay.io/intelp917/cafeflow:0.2.8 db migrate-to-postgres --dry-run
 # then run the same command without --dry-run
 ```
 
@@ -817,7 +819,7 @@ docker run --rm -v cafeflow_data:/app/data --network host \
 
 ```bash
 docker exec cafeflow cafeflow backup
-docker pull quay.io/intelp917/cafeflow:0.2.7
+docker pull quay.io/intelp917/cafeflow:0.2.8
 docker compose up -d        # or recreate the container with the same volume
 ```
 

@@ -408,7 +408,7 @@ export function SettingsPage() {
               </div>
               <div>
                 <p className="text-muted">پایگاه داده</p>
-                <p className="font-medium">SQLite (WAL) — سازگار با مسیر مهاجرت PostgreSQL</p>
+                <p className="font-medium">PostgreSQL (pgrust) — داخل همان کانتینر</p>
               </div>
               <div>
                 <p className="text-muted">نسخه</p>

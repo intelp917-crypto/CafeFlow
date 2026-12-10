@@ -447,7 +447,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cafeflow-api"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "anyhow",
  "axum",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "cafeflow-db"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "anyhow",
  "base64",
@@ -497,6 +497,7 @@ dependencies = [
  "include_dir",
  "rand 0.8.8",
  "scrypt",
+ "serde_json",
  "sha2",
  "sqlx",
  "subtle",
@@ -510,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "cafeflow-domain"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "serde",
  "time",
@@ -519,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "cafeflow-games"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "boa_engine",
  "hex",
@@ -1519,7 +1520,6 @@ version = "0.30.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e99fb7a497b1e3339bc746195567ed8d3e24945ecd636e3619d20b9de9e9149"
 dependencies = [
- "cc",
  "pkg-config",
  "vcpkg",
 ]

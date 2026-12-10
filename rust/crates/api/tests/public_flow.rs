@@ -3,7 +3,7 @@ use std::path::Path;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use cafeflow_api::{AppState, Config, build_router};
-use cafeflow_db::{Database, DbConfig, DbDriver, SeedOptions};
+use cafeflow_db::{DbConfig, SeedOptions};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tower::ServiceExt;
@@ -23,11 +23,10 @@ fn config(root: &Path) -> Config {
         login_max_attempts: 5,
         login_lock_minutes: 15,
         db: DbConfig {
-            driver: DbDriver::Sqlite,
-            database_path: root.join("cafeflow.db"),
-            database_url: None,
+            database_url: String::new(),
+            search_path: None,
             pool_max: 1,
-            auto_migrate: true,
+            auto_migrate: false,
             data_directory: root.to_path_buf(),
         },
     }
@@ -41,7 +40,9 @@ async fn app_with_catalog() -> (axum::Router, tempfile::TempDir) {
 async fn app_with_catalog_and_pool() -> (axum::Router, sqlx::AnyPool, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
     let cfg = config(directory.path());
-    let database = Database::connect(&cfg.db).await.unwrap();
+    let database = cafeflow_db::testing::database_for_test("public_flow")
+        .await
+        .unwrap();
     cafeflow_db::seed_database(
         &database,
         &SeedOptions {
@@ -2653,12 +2654,9 @@ async fn games_join_reuses_the_device_seat_and_enforces_capacity() {
 
 #[tokio::test]
 async fn games_are_blocked_when_the_module_is_disabled() {
-    let (app, directory) = app_with_catalog().await;
-    let database = Database::connect(&config(directory.path()).db)
-        .await
-        .unwrap();
+    let (app, pool, _directory) = app_with_catalog_and_pool().await;
     sqlx::query("UPDATE module_settings SET is_enabled = 0 WHERE key = 'games'")
-        .execute(&database.pool)
+        .execute(&pool)
         .await
         .unwrap();
     let response = app
@@ -3004,7 +3002,7 @@ async fn admin_settings_staff_and_management_flow() {
                 .header(header::COOKIE, &session)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(format!(
-                    r#"{{"employeeId":"{employee_id}","startsAt":"2026-12-01T09:00:00+03:30","endsAt":"2026-12-01T17:00:00+03:30","note":"شیفت صبح"}}"#
+                    r#"{{"employeeId":"{employee_id}","startsAt":"2027-03-10T09:00:00+03:30","endsAt":"2027-03-10T17:00:00+03:30","note":"شیفت صبح"}}"#
                 )))
                 .unwrap(),
         )
@@ -3024,7 +3022,7 @@ async fn admin_settings_staff_and_management_flow() {
                 .header(header::COOKIE, &session)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(
-                    r#"{"customerName":"مهمان تست","customerPhone":"09121234567","guestCount":2,"reservedFor":"2026-12-02T19:30:00+03:30","durationMinutes":90,"tableId":"table-1"}"#,
+                    r#"{"customerName":"مهمان تست","customerPhone":"09121234567","guestCount":2,"reservedFor":"2027-03-11T19:30:00+03:30","durationMinutes":90,"tableId":"table-1"}"#,
                 ))
                 .unwrap(),
         )

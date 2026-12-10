@@ -1,11 +1,10 @@
-# CafeFlow — single-service Rust stack.
+# CafeFlow — single container.
 #
-# One image (API + SPA + media + WebSocket) on one port. SQLite is the default
-# so a fresh installation is genuinely one container. PostgreSQL is supported
-# by setting DB_DRIVER=postgres and DATABASE_URL, but PostgreSQL itself must be
-# a separate service/database (it cannot live inside this image).
+# One image runs pgrust (PostgreSQL in Rust), the Rust API and the built SPA on
+# one port. All data (database, uploads, backups) lives under /app/data, so a
+# named volume or a bind mount of an existing disk is enough.
 #
-#   cp .env.example .env       # set SEED_ADMIN_PASSWORD
+#   cp .env.example .env       # set SEED_ADMIN_PASSWORD and CAFEFLOW_DB_PASSWORD
 #   docker compose -f infra/docker/compose.rust.yml up -d --build
 #
 # TLS should be terminated by a reverse proxy on the host (or Caddy). The
@@ -17,7 +16,7 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.rust
-    image: quay.io/intelp917/cafeflow:0.2.7
+    image: quay.io/intelp917/cafeflow:0.2.8
     restart: unless-stopped
     environment:
       APP_ENV: production
@@ -26,9 +25,10 @@ services:
       WEB_ROOT: /app/public
       CAFEFLOW_DATA_DIR: /app/data
       CAFEFLOW_BACKUP_DIR: /app/data/backups
-      DB_DRIVER: ${DB_DRIVER:-sqlite}
-      DATABASE_PATH: ${DATABASE_PATH:-/app/data/cafeflow.db}
-      DATABASE_URL: ${DATABASE_URL:-}
+      # Internal database (pgrust) credentials. The port stays private.
+      CAFEFLOW_DB_PASSWORD: ${CAFEFLOW_DB_PASSWORD:?set CAFEFLOW_DB_PASSWORD in .env}
+      CAFEFLOW_DB_USER: ${CAFEFLOW_DB_USER:-cafeflow}
+      CAFEFLOW_DB_NAME: ${CAFEFLOW_DB_NAME:-cafeflow}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
       DB_AUTO_MIGRATE: "true"
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-cafe_session}
@@ -49,7 +49,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 60s
 
 volumes:
   cafeflow_data:
