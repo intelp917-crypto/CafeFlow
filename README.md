@@ -21,8 +21,8 @@ cargo run --release -- serve
 |---|---|
 | [راهنمای فارسی](#فارسی) | [English guide](#english) |
 
-- ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.2.8` (و تگ کوتاه `latest`)
-- digest برای پین‌کردن: `sha256:560aaa7fd5d74c7fa170abe51993b255dd86c6177224f6124ffc19c1974c4145`
+- ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.2.9` (و تگ کوتاه `latest`)
+- digest برای پین‌کردن: `sha256:fa29a219657b2d0ab68be1c5128c1b68dcc180f5506265de7b0107e18fb9071c`
 - پورت پیش‌فرض: `3000` (فقط یک پورت برای API + SPA + WebSocket + رسانه)
 - پایگاه داده: pgrust (سازگار با PostgreSQL ۱۸) داخل همان کانتینر، داده روی `/app/data` — بدون سرویس جانبی
 - تنها حالت پایگاه داده: PostgreSQL؛ SQLite دیگر وجود ندارد
@@ -64,7 +64,7 @@ CafeFlow کل چرخهٔ یک کافه/رستوران را در یک برنام�
                     └──────────────────────────────────────────────────────────────────┘
                                         │
                                         ▼
-                              quay.io/intelp917/cafeflow:0.2.8
+                              quay.io/intelp917/cafeflow:0.2.9
 ```
 
 - ایمیج نهایی بر پایهٔ Debian است و **Node و nginx ندارد**؛ فقط باینری، فایل‌های SPA و ابزارهای پایهٔ Debian
@@ -111,11 +111,11 @@ docker run -d --name cafeflow \
   -e CAFEFLOW_DB_PASSWORD=CHANGE_ME_DB_PASSWORD \
   -e SESSION_COOKIE_SECURE=false \
   -v cafeflow_data:/app/data \
-  quay.io/intelp917/cafeflow:0.2.8
+  quay.io/intelp917/cafeflow:0.2.9
 
 # ۳) بررسی
 curl -s http://127.0.0.1:8080/api/v1/health
-# {"status":"ok","database":"ok","databaseDriver":"postgres","version":"0.2.8",...}
+# {"status":"ok","database":"ok","databaseDriver":"postgres","version":"0.2.9",...}
 ```
 
 سپس `http://SERVER-IP:8080/staff/login` را باز کنید.
@@ -130,7 +130,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 ```yaml
 services:
   cafeflow:
-    image: quay.io/intelp917/cafeflow:0.2.8
+    image: quay.io/intelp917/cafeflow:0.2.9
     container_name: cafeflow
     restart: unless-stopped
     environment:
@@ -184,7 +184,7 @@ CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api --
 # یا ساخت همان ایمیج تولیدی:
 cd ..
 docker build -f infra/docker/Dockerfile.rust \
-  -t cafeflow:0.2.8 -t quay.io/intelp917/cafeflow:0.2.8 .
+  -t cafeflow:0.2.9 -t quay.io/intelp917/cafeflow:0.2.9 .
 ```
 
 ## ۵. اولین ورود
@@ -222,11 +222,11 @@ docker build -f infra/docker/Dockerfile.rust \
 | `API_PREFIX` | `/api/v1` | پیشوند REST. |
 | `WEB_ROOT` | `apps/web/dist` (در ایمیج `/app/public`) | ریشهٔ فایل‌های SPA. |
 | `CAFEFLOW_DATA_DIR` | `data` (در ایمیج `/app/data`) | **ریشهٔ همهٔ دادهٔ پایدار**: پایگاه داده، آپلودها، پشتیبان‌ها. |
-| `DATABASE_PATH` | `$CAFEFLOW_DATA_DIR/cafeflow.db` | مسیر فایل SQLite. |
 | `CAFEFLOW_BACKUP_DIR` | `$CAFEFLOW_DATA_DIR/backups` | محل پشتیبان‌ها. |
-| `DB_DRIVER` | `sqlite` | `sqlite` یا `postgres`. |
-| `DATABASE_URL` | — | اجباری برای `postgres`؛ مثال: `postgres://user:pass@host:5432/cafeflow`. |
-| `DB_POOL_MAX` | `1` (SQLite) / `10` (Postgres) | حداکثر اتصال استخر. |
+| `DATABASE_URL` | ساخته‌شده توسط entrypoint | **اجباری**؛ تنها پایگاه داده pgrust/PostgreSQL است (SQLite حذف شده). |
+| `DATABASE_SCHEMA` | `public` | اسکیمای اختیاری؛ تست‌ها هر کدام یک اسکیما می‌سازند. |
+| `DB_POOL_MAX` | `10` | حداکثر اتصال استخر. |
+| `CAFEFLOW_TRUST_PROXY` | `true` | اگر `false` باشد `X-Forwarded-For` نادیده گرفته می‌شود (کانتینر بدون پروکسی). |
 | `DB_AUTO_MIGRATE` | `true` | اجرای مهاجرت‌ها در بوت. |
 | `SESSION_COOKIE_NAME` | `cafe_session` | نام کوکی نشست. |
 | `SESSION_TTL_HOURS` | `168` | عمر نشست (۷ روز). |
@@ -253,27 +253,27 @@ docker build -f infra/docker/Dockerfile.rust \
 
 ```
 /app/data/
-  cafeflow.db          پایگاه داده SQLite
-  cafeflow.db-wal      تراکنش‌های WAL
-  cafeflow.db-shm      حافظهٔ مشترک
+  pg/                  دادهٔ pgrust (PGDATA)
+  pg-sock/             سوکت یونیکس pgrust
   uploads/products/    عکس‌های آپلودی مدیر
-  backups/             نسخه‌های پشتیبان
+  backups/             نسخه‌های پشتیبان JSONL
   print-output/        فایل رسیدها (فقط اگر پل چاپ استفاده شود)
 ```
 
 ### پشتیبان آنلاین (بدون توقف سرویس)
 
 ```bash
-docker exec cafeflow cafeflow backup
-# ✅ پشتیبان ساخته شد: /app/data/backups/cafeflow-YYYYMMDD-HHmmss.sqlite
+docker exec cafeflow cafeflow db backup
+# ✅ پشتیبان ساخته شد: /app/data/backups/cafeflow-YYYYMMDD-HHmmss.jsonl
 docker cp cafeflow:/app/data/backups ./backups-$(date +%F)
 ```
 
-پشتیبان با `VACUUM INTO` ساخته می‌شود: فایل تک‌پارچه و سازگار با WAL. برای اجرای روزانه (cron روی هاست):
+پشتیبان یک فایل JSONL از همهٔ جدول‌هاست و داخل یک تراکنش `REPEATABLE READ` (عکس لحظه‌ای) خوانده می‌شود،
+پس تا وقتی فقط می‌خواند سرویس را متوقف نمی‌کند. برای اجرای روزانه (cron روی هاست):
 
 ```cron
 # هر شب ۰۳:۰۰
-0 3 * * * docker exec cafeflow cafeflow backup && docker cp cafeflow:/app/data/backups /srv/cafeflow-offsite/backups
+0 3 * * * docker exec cafeflow cafeflow db backup && docker cp cafeflow:/app/data/backups /srv/cafeflow-offsite/backups
 ```
 
 > نسخهٔ پشتیبان را روی دیسک/سرور دیگر هم نگه دارید؛ volume به‌تنهایی در برابر خرابی دیسک محافظت نمی‌کند.
@@ -281,15 +281,16 @@ docker cp cafeflow:/app/data/backups ./backups-$(date +%F)
 ### بازیابی
 
 ```bash
-docker stop cafeflow
-docker run --rm -v cafeflow_data:/data -v "$PWD":/restore alpine \
-  sh -c 'cp /restore/cafeflow-YYYYMMDD-HHmmss.sqlite /data/cafeflow.db && rm -f /data/cafeflow.db-wal /data/cafeflow.db-shm'
-docker start cafeflow
+docker cp ./backups/cafeflow-YYYYMMDD-HHmmss.jsonl cafeflow:/app/data/backups/
+docker exec cafeflow cafeflow db restore /app/data/backups/cafeflow-YYYYMMDD-HHmmss.jsonl --force
 ```
+
+بازگردانی داخل یک تراکنش انجام می‌شود؛ یا همهٔ ردیف‌ها برمی‌گردند یا هیچ‌کدام. برای بازیابی کامل یک حجم تازه،
+ابتدا `cafeflow db setup` را یک‌بار اجرا کنید تا مهاجرت‌ها اعمال شوند و بعد فایل را برگردانید.
 
 ### ریست پایگاه داده (با حفظ عکس‌ها)
 
-فقط `cafeflow.db`, `-wal` و `-shm` را حذف کنید و دوباره `cafeflow db setup` اجرا کنید؛ `uploads/` دست‌نخورده می‌ماند.
+پوشهٔ `pg/` را حذف کنید و دوباره `cafeflow db setup` اجرا کنید؛ `uploads/` دست‌نخورده می‌ماند.
 **این کار همهٔ سفارش‌ها، پرداخت‌ها و کاربران را پاک می‌کند.**
 
 ## ۸. HTTPS و reverse proxy
@@ -338,46 +339,25 @@ server {
   اگر پنل را با `http://localhost` باز کنید، QR هم `localhost` می‌شود. یا از دامنه وارد شوید،
   یا `PUBLIC_APP_URL=https://cafe.example.com` را تنظیم کنید.
 
-## ۹. PostgreSQL (اختیاری)
+## ۹. پایگاه داده، حافظهٔ اشتراکی و بار هم‌زمان
 
-SQLite برای یک کافه کافی است. PostgreSQL را وقتی انتخاب کنید که چند نمونهٔ API، چند شعبه یا
-گزارش‌گیری سنگین می‌خواهید.
+فقط یک حالت پایگاه داده وجود دارد: pgrust (سازگار با PostgreSQL ۱۸) که **داخل همان کانتینر**
+بالا می‌آید و به `127.0.0.1:5439` گوش می‌دهد. SQLite و `DB_DRIVER` حذف شده‌اند.
 
-```bash
-docker run -d --name cafeflow-db --restart unless-stopped \
-  -e POSTGRES_DB=cafeflow -e POSTGRES_USER=cafeflow \
-  -e POSTGRES_PASSWORD='یک-گذرواژه-قوی' \
-  -v cafeflow_pg:/var/lib/postgresql/data \
-  postgres:17-alpine
-```
+- **`/dev/shm` را بزرگ کنید.** pgrust برای کوئری‌های موازی از حافظهٔ اشتراکی استفاده می‌کند و
+  پیش‌فرض ۶۴ مگابایتی داکر زیر بار (حدود ۳۰۰ کاربر هم‌زمان) خطای
+  `could not map dynamic shared memory segment` و پاسخ ۵۰۰ می‌دهد. در Compose مقدار
+  `shm_size: "1gb"` ست شده است؛ در `docker run` هم `--shm-size=1g` بدهید.
+- اگر خودتان یک PostgreSQL بیرونی دارید، `DATABASE_URL` را بدهید و entrypoint را رد کنید
+  (`docker run --entrypoint cafeflow ... serve`). در آن حالت `session_replication_role` برای
+  بازگردانی نیاز به کاربر superuser دارد.
+- نمونهٔ خروجی تست بار روی یک کانتینر (۸ هسته): ۱۵۰ کاربر هم‌زمان → ۱۴۸ درخواست در ثانیه،
+  p95 ≈ ۲۷ms؛ ۳۰۰ کاربر → p95 ≈ ۱٫۴ ثانیه. برای بیش از ۱۵۰ کاربر یک نمونهٔ دوم API لازم است.
 
-سپس برای کانتینر برنامه:
+### انتقال یک‌بارهٔ دادهٔ SQLite قدیمی
 
-```yaml
-environment:
-  DB_DRIVER: postgres
-  DATABASE_URL: postgres://cafeflow:یک-گذرواژه-قوی@cafeflow-db:5432/cafeflow
-  DB_POOL_MAX: "10"
-```
-
-مهاجرت‌ها روی PostgreSQL هم خودکار اجرا می‌شوند. پشتیبان با `pg_dump` بگیرید (دستور داخلی `cafeflow backup`
-فقط SQLite است و برای PostgreSQL خطا می‌دهد).
-
-### کپی دادهٔ موجود SQLite به PostgreSQL
-
-```bash
-# پیش‌نمایش (هیچ تغییری نمی‌دهد)
-docker run --rm -v cafeflow_data:/app/data --network host \
-  -e DB_DRIVER=sqlite -e CAFEFLOW_DATA_DIR=/app/data \
-  -e POSTGRES_URL='postgres://cafeflow:pass@127.0.0.1:5432/cafeflow' \
-  quay.io/intelp917/cafeflow:0.2.8 db migrate-to-postgres --dry-run
-
-# اجرای واقعی (مقصد باید خالی باشد)
-docker run --rm -v cafeflow_data:/app/data --network host \
-  -e DB_DRIVER=sqlite -e CAFEFLOW_DATA_DIR=/app/data \
-  -e POSTGRES_URL='postgres://cafeflow:pass@127.0.0.1:5432/cafeflow' \
-  quay.io/intelp917/cafeflow:0.2.8 db migrate-to-postgres
-```
+فقط با ایمیج `0.2.7` امکان‌پذیر است: ابتدا `db migrate-to-postgres --target <url>` را روی آن اجرا
+کنید و سپس به `0.2.9` بروید. ایمیج‌های `0.2.8` و بعد از آن این فرمان را ندارند.
 
 ## ۱۰. دستورهای باینری داخل ایمیج
 
@@ -391,8 +371,8 @@ docker exec cafeflow cafeflow --help
 | `cafeflow db setup` | مهاجرت + داده اولیه (idempotent) |
 | `cafeflow db migrate` | فقط مهاجرت‌ها |
 | `cafeflow db seed` | فقط داده اولیه |
-| `cafeflow backup` | پشتیبان SQLite در `CAFEFLOW_BACKUP_DIR` |
-| `cafeflow db migrate-to-postgres [--dry-run] [--force]` | کپی SQLite → PostgreSQL |
+| `cafeflow db backup` (یا `cafeflow backup`) | پشتیبان منطقی JSONL از همهٔ جدول‌ها |
+| `cafeflow db restore <file> --force` | بازگردانی همان فایل (داخل یک تراکنش) |
 
 ## ۱۱. به‌روزرسانی و بازگشت
 
@@ -400,7 +380,7 @@ docker exec cafeflow cafeflow --help
 # ۱) پشتیبان
 docker exec cafeflow cafeflow backup
 # ۲) دریافت نسخهٔ تازه (تگ دقیق را پین کنید)
-docker pull quay.io/intelp917/cafeflow:0.2.8
+docker pull quay.io/intelp917/cafeflow:0.2.9
 # ۳) بازسازی کانتینر با همان volume
 docker compose up -d          # یا: docker rm -f cafeflow && docker run ... (راه ۱)
 ```
@@ -551,8 +531,8 @@ calendar and the UI is RTL with Vazirmatn.
 
 ## 2. Image architecture
 
-Published image: `quay.io/intelp917/cafeflow:0.2.8` (also `:latest`), digest
-`sha256:560aaa7fd5d74c7fa170abe51993b255dd86c6177224f6124ffc19c1974c4145`.
+Published image: `quay.io/intelp917/cafeflow:0.2.9` (also `:latest`), digest
+`sha256:fa29a219657b2d0ab68be1c5128c1b68dcc180f5506265de7b0107e18fb9071c`.
 
 One container runs one Rust/Axum process on port `3000` that serves the REST API (`/api/v1`), the
 game WebSocket (`/ws/games`), the built SPA (with history fallback) and uploaded media. The final
@@ -598,8 +578,9 @@ docker run -d --name cafeflow \
   -e SEED_DEMO_MENU=true \
   -e CAFEFLOW_DB_PASSWORD=CHANGE_ME_DB_PASSWORD \
   -e SESSION_COOKIE_SECURE=false \
+  --shm-size=1g \
   -v cafeflow_data:/app/data \
-  quay.io/intelp917/cafeflow:0.2.8
+  quay.io/intelp917/cafeflow:0.2.9
 
 curl -s http://127.0.0.1:8080/api/v1/health
 ```
@@ -614,7 +595,7 @@ Create `docker-compose.yml`:
 ```yaml
 services:
   cafeflow:
-    image: quay.io/intelp917/cafeflow:0.2.8
+    image: quay.io/intelp917/cafeflow:0.2.9
     container_name: cafeflow
     restart: unless-stopped
     environment:
@@ -663,7 +644,7 @@ CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api --
 Or build the production image yourself:
 
 ```bash
-docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.8 .
+docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.9 .
 ```
 
 ## 5. First login and seeding
@@ -704,11 +685,11 @@ and you pass it with `--env-file`.
 | `API_PREFIX` | `/api/v1` | REST prefix |
 | `WEB_ROOT` | `apps/web/dist` (`/app/public` in the image) | Built SPA root |
 | `CAFEFLOW_DATA_DIR` | `data` (`/app/data` in the image) | Root of all persistent state |
-| `DATABASE_PATH` | `$CAFEFLOW_DATA_DIR/cafeflow.db` | SQLite file |
 | `CAFEFLOW_BACKUP_DIR` | `$CAFEFLOW_DATA_DIR/backups` | Backup directory |
-| `DB_DRIVER` | `sqlite` | `sqlite` or `postgres` |
-| `DATABASE_URL` | — | Required for PostgreSQL |
-| `DB_POOL_MAX` | `1` (SQLite) / `10` (Postgres) | Connection pool size |
+| `DATABASE_URL` | written by the entrypoint | **Required**; PostgreSQL/pgrust is the only mode |
+| `DATABASE_SCHEMA` | `public` | Optional schema (tests use one per case) |
+| `DB_POOL_MAX` | `10` | Connection pool size |
+| `CAFEFLOW_TRUST_PROXY` | `true` | When `false`, `X-Forwarded-For` is ignored |
 | `DB_AUTO_MIGRATE` | `true` | Run migrations on startup |
 | `SESSION_COOKIE_NAME` | `cafe_session` | Session cookie name |
 | `SESSION_TTL_HOURS` | `168` | Session lifetime |
@@ -733,32 +714,31 @@ bridge is an optional script that runs on a cafe PC.
 
 ```
 /app/data/
-  cafeflow.db        SQLite database (+ -wal / -shm)
+  pg/                pgrust data directory (PGDATA)
+  pg-sock/           pgrust unix socket
   uploads/products/  product images uploaded by staff
-  backups/           VACUUM INTO snapshots
+  backups/           JSONL logical backups
   print-output/      receipt files (only when using the print bridge)
 ```
 
 ```bash
 # online backup, no downtime
-docker exec cafeflow cafeflow backup
+docker exec cafeflow cafeflow db backup
 docker cp cafeflow:/app/data/backups ./backups-$(date +%F)
 
 # nightly cron example
-0 3 * * * docker exec cafeflow cafeflow backup && docker cp cafeflow:/app/data/backups /srv/cafeflow-offsite/backups
+0 3 * * * docker exec cafeflow cafeflow db backup && docker cp cafeflow:/app/data/backups /srv/cafeflow-offsite/backups
 ```
 
-Restore:
+Restore (inside one transaction, all rows or none):
 
 ```bash
-docker stop cafeflow
-docker run --rm -v cafeflow_data:/data -v "$PWD":/restore alpine \
-  sh -c 'cp /restore/cafeflow-YYYYMMDD-HHmmss.sqlite /data/cafeflow.db && rm -f /data/cafeflow.db-wal /data/cafeflow.db-shm'
-docker start cafeflow
+docker cp ./backups/cafeflow-YYYYMMDD-HHmmss.jsonl cafeflow:/app/data/backups/
+docker exec cafeflow cafeflow db restore /app/data/backups/cafeflow-YYYYMMDD-HHmmss.jsonl --force
 ```
 
-To reset only the database (keeping uploads), delete `cafeflow.db`, `-wal` and `-shm`, then run
-`cafeflow db setup` again. This deletes every order, payment and user.
+To reset only the database (keeping uploads), delete the `pg/` directory and run `cafeflow db setup`
+again. This deletes every order, payment and user.
 
 ## 8. HTTPS and reverse proxy
 
@@ -780,29 +760,24 @@ Publish the container on `127.0.0.1:8080` and let the proxy terminate TLS.
 request's `Origin` header, so opening the admin panel via `http://localhost` produces localhost QR
 codes. Either use the real domain or set `PUBLIC_APP_URL=https://cafe.example.com`.
 
-## 9. PostgreSQL (optional)
+## 9. Database, shared memory and peak load
 
-```bash
-docker run -d --name cafeflow-db --restart unless-stopped \
-  -e POSTGRES_DB=cafeflow -e POSTGRES_USER=cafeflow \
-  -e POSTGRES_PASSWORD='a-strong-password' \
-  -v cafeflow_pg:/var/lib/postgresql/data \
-  postgres:17-alpine
-```
+There is exactly one database mode: pgrust (PostgreSQL 18 compatible) runs **inside the same
+container** and listens on `127.0.0.1:5439`. SQLite and `DB_DRIVER` no longer exist.
 
-Then set `DB_DRIVER=postgres`, `DATABASE_URL=postgres://cafeflow:...@cafeflow-db:5432/cafeflow` and
-`DB_POOL_MAX=10`. Migrations run automatically. Use `pg_dump` for backups — the built-in
-`cafeflow backup` command only supports SQLite.
+- **Raise `/dev/shm`.** pgrust uses dynamic shared memory for parallel queries; Docker's 64 MB
+default returned `could not map dynamic shared memory segment` and HTTP 500s at ~300 concurrent
+users. Compose sets `shm_size: "1gb"`; with `docker run` pass `--shm-size=1g`.
+- An external PostgreSQL still works: pass `DATABASE_URL` and skip the entrypoint
+(`docker run --entrypoint cafeflow ... serve`). `session_replication_role` (used by restore) then
+needs a superuser account.
+- Measured on one container (8 cores): 150 concurrent users → 148 requests/s, p95 ≈ 27 ms;
+300 users → p95 ≈ 1.4 s. Beyond ~150 users run a second API instance.
 
-Copy an existing SQLite database into an empty PostgreSQL database:
+### One-time copy of an old SQLite volume
 
-```bash
-docker run --rm -v cafeflow_data:/app/data --network host \
-  -e DB_DRIVER=sqlite -e CAFEFLOW_DATA_DIR=/app/data \
-  -e POSTGRES_URL='postgres://cafeflow:pass@127.0.0.1:5432/cafeflow' \
-  quay.io/intelp917/cafeflow:0.2.8 db migrate-to-postgres --dry-run
-# then run the same command without --dry-run
-```
+Only image `0.2.7` can do this: run `db migrate-to-postgres --target <url>` there, then move to
+`0.2.9`. Images from `0.2.8` on do not ship that command.
 
 ## 10. Image commands
 
@@ -812,14 +787,14 @@ docker run --rm -v cafeflow_data:/app/data --network host \
 | `cafeflow db setup` | Migrate + seed, idempotent |
 | `cafeflow db migrate` | Migrations only |
 | `cafeflow db seed` | Seed only |
-| `cafeflow backup` | SQLite snapshot into `CAFEFLOW_BACKUP_DIR` |
-| `cafeflow db migrate-to-postgres [--dry-run] [--force]` | Copy SQLite into PostgreSQL |
+| `cafeflow db backup` (`cafeflow backup`) | JSONL logical backup of every table |
+| `cafeflow db restore <file> --force` | Load that backup inside one transaction |
 
 ## 11. Updates and rollback
 
 ```bash
-docker exec cafeflow cafeflow backup
-docker pull quay.io/intelp917/cafeflow:0.2.8
+docker exec cafeflow cafeflow db backup
+docker pull quay.io/intelp917/cafeflow:0.2.9
 docker compose up -d        # or recreate the container with the same volume
 ```
 

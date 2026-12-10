@@ -37,6 +37,13 @@ export RUST_MIN_STACK="${RUST_MIN_STACK:-33554432}"
 
 mkdir -p "$PGDATA" "$SOCKET_DIR"
 
+# Docker's default /dev/shm is 64 MB. pgrust's parallel workers need more, and
+# without it busy days fail with "could not map dynamic shared memory segment".
+shm_mb=$(df -m /dev/shm 2>/dev/null | awk 'NR==2 {print $2}')
+if [ -n "${shm_mb:-}" ] && [ "$shm_mb" -lt 256 ]; then
+  echo "[db] هشدار: /dev/shm فقط ${shm_mb}MB است؛ کانتینر را با --shm-size=1g اجرا کنید." >&2
+fi
+
 psql_admin() {
   "$PGBIN/psql" -w -X -q -tA "$@"
 }

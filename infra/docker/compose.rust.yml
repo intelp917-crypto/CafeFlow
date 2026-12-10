@@ -16,8 +16,12 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.rust
-    image: quay.io/intelp917/cafeflow:0.2.8
+    image: quay.io/intelp917/cafeflow:0.2.9
     restart: unless-stopped
+    # pgrust keeps dynamic shared memory in /dev/shm. Docker's 64 MB default
+    # made parallel queries fail with "could not map dynamic shared memory
+    # segment" (500s on /public/menu) at ~300 concurrent users.
+    shm_size: "1gb"
     environment:
       APP_ENV: production
       PORT: "3000"

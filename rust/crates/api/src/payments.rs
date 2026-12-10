@@ -527,6 +527,14 @@ pub async fn refund(
     .map_err(db_error)?;
 
     let paid_after = net_paid(&mut tx, &id).await?;
+    // The order row is locked, so this cannot go negative through a race. Keep
+    // the guard as a backstop: a refund must never create a negative balance.
+    if paid_after < 0 {
+        return Err(conflict(
+            "مبلغ بازپرداخت از پرداخت‌های ثبت‌شده بیشتر است.",
+            "REFUND_EXCEEDS_PAID",
+        ));
+    }
     sqlx::query("UPDATE orders SET paid_total = $1, updated_at = $2 WHERE id = $3")
         .bind(paid_after)
         .bind(&now)
@@ -1009,6 +1017,12 @@ async fn ensure_split_allowed(
     Ok(())
 }
 
+/// Reads the order and locks its row until the surrounding transaction ends.
+///
+/// Every money change (payment, refund, discount, split) goes through this lock
+/// first. Without it two requests read the same `paid_total` under READ
+/// COMMITTED and both pass the "remaining" check, which over-charged and
+/// over-refunded real orders.
 async fn find_order(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     id: &str,
@@ -1016,7 +1030,8 @@ async fn find_order(
     let row = sqlx::query(
         "SELECT id, code, status, total, subtotal, discount_total, service_charge,
                 tax_total, table_session_id
-           FROM orders WHERE id = $1",
+           FROM orders WHERE id = $1
+           FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut **tx)
@@ -1054,10 +1069,14 @@ async fn ensure_bill(
     if let Some(row) = existing {
         return Ok(row.get("id"));
     }
+    // `ux_bills_open_order` allows one open bill per order. The order row is
+    // locked before this call, so the select above cannot race; ON CONFLICT and
+    // the re-read keep a stray duplicate from ever producing a second bill.
     let id = Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO bills (id, order_id, table_session_id, status, total, paid_total, created_at)
-         VALUES ($1, $2, $3, 'open', $4, 0, $5)",
+         VALUES ($1, $2, $3, 'open', $4, 0, $5)
+         ON CONFLICT DO NOTHING",
     )
     .bind(&id)
     .bind(&order.id)
@@ -1067,7 +1086,15 @@ async fn ensure_bill(
     .execute(&mut **tx)
     .await
     .map_err(db_error)?;
-    Ok(id)
+    let row = sqlx::query(
+        "SELECT id FROM bills WHERE order_id = $1 AND status = 'open'
+          ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(&order.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    Ok(row.get("id"))
 }
 
 async fn latest_bill(

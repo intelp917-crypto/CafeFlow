@@ -8,7 +8,7 @@ use sqlx::any::AnyPoolOptions;
 use sqlx::{AnyPool, Column, Row, ValueRef};
 use tracing::info;
 
-use crate::config::{DbConfig, DRIVER};
+use crate::config::{DRIVER, DbConfig};
 
 static MIGRATIONS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../migrations/postgres");
 
@@ -63,13 +63,26 @@ impl Database {
         .await
         .context("ساخت جدول schema_migrations")?;
 
-        let rows = sqlx::query("SELECT name FROM schema_migrations")
+        // Databases created by an earlier release have no checksum column; add
+        // it in place. The checksum is what lets `migrate` notice a file that
+        // was edited after it had already been applied.
+        sqlx::query("ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS checksum TEXT")
+            .execute(&self.pool)
+            .await
+            .context("افزودن ستون checksum به schema_migrations")?;
+
+        let rows = sqlx::query("SELECT name, checksum FROM schema_migrations")
             .fetch_all(&self.pool)
             .await
             .context("خواندن مهاجرت‌های اعمال‌شده")?;
-        let applied: std::collections::HashSet<String> = rows
+        let applied: std::collections::HashMap<String, Option<String>> = rows
             .iter()
-            .map(|row| row.get::<String, _>("name"))
+            .map(|row| {
+                (
+                    row.get::<String, _>("name"),
+                    row.get::<Option<String>, _>("checksum"),
+                )
+            })
             .collect();
 
         let mut files: Vec<_> = MIGRATIONS
@@ -90,13 +103,22 @@ impl Database {
                 .and_then(|name| name.to_str())
                 .ok_or_else(|| anyhow!("نام فایل مهاجرت نامعتبر است"))?
                 .to_string();
-            if applied.contains(&name) {
-                continue;
-            }
-
             let sql = file
                 .contents_utf8()
                 .ok_or_else(|| anyhow!("مهاجرت {name} UTF-8 نیست"))?;
+            let checksum = crate::password::sha256_hex(sql);
+            if let Some(stored) = applied.get(&name) {
+                if stored
+                    .as_deref()
+                    .is_some_and(|previous| previous != checksum)
+                {
+                    tracing::warn!(
+                        "مهاجرت {name} پس از اعمال تغییر کرده است؛ checksum قدیمی با فایل فعلی نمی‌خواند."
+                    );
+                }
+                continue;
+            }
+
             info!("اعمال مهاجرت {} ({DRIVER})", name);
 
             let mut transaction = self.pool.begin().await.context("شروع تراکنش مهاجرت")?;
@@ -104,12 +126,15 @@ impl Database {
                 .execute(&mut *transaction)
                 .await
                 .with_context(|| format!("اجرای مهاجرت {name}"))?;
-            sqlx::query("INSERT INTO schema_migrations (name, applied_at) VALUES ($1, $2)")
-                .bind(&name)
-                .bind(crate::password::now_iso())
-                .execute(&mut *transaction)
-                .await
-                .context("ثبت مهاجرت")?;
+            sqlx::query(
+                "INSERT INTO schema_migrations (name, applied_at, checksum) VALUES ($1, $2, $3)",
+            )
+            .bind(&name)
+            .bind(crate::password::now_iso())
+            .bind(&checksum)
+            .execute(&mut *transaction)
+            .await
+            .context("ثبت مهاجرت")?;
             transaction.commit().await.context("ثبت تراکنش مهاجرت")?;
             newly_applied.push(name);
         }
@@ -146,7 +171,15 @@ impl Database {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tables = self.table_names().await?;
+        // One REPEATABLE READ snapshot for the whole dump. Reading each table
+        // from the pool separately produced backups where a row existed in one
+        // table but not in the table it references.
+        let mut tx = self.pool.begin().await.context("شروع تراکنش پشتیبان")?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .context("تنظیم سطح ایزولهٔ پشتیبان")?;
+        let tables = table_names_in(&mut tx).await?;
         let mut file = std::io::BufWriter::new(std::fs::File::create(target)?);
 
         writeln!(
@@ -156,7 +189,10 @@ impl Database {
                 ("cafeflowBackup".to_string(), Value::from(1)),
                 ("version".to_string(), Value::from(1)),
                 ("driver".to_string(), Value::from(DRIVER)),
-                ("createdAt".to_string(), Value::from(crate::password::now_iso())),
+                (
+                    "createdAt".to_string(),
+                    Value::from(crate::password::now_iso())
+                ),
             ]))
         )?;
 
@@ -170,12 +206,20 @@ impl Database {
             writeln!(
                 file,
                 "{}",
-                Value::Object(Map::from_iter([("table".to_string(), Value::from(table.clone()))]))
+                Value::Object(Map::from_iter([(
+                    "table".to_string(),
+                    Value::from(table.clone())
+                )]))
             )?;
-            let rows = sqlx::query(&format!("SELECT * FROM {}", quote(&table)))
-                .fetch_all(&self.pool)
-                .await
-                .with_context(|| format!("خواندن جدول {table} برای پشتیبان"))?;
+            let columns = column_types_in(&mut tx, &table).await?;
+            let rows = sqlx::query(&format!(
+                "SELECT {} FROM {}",
+                select_list(&columns),
+                quote(&table)
+            ))
+            .fetch_all(&mut *tx)
+            .await
+            .with_context(|| format!("خواندن جدول {table} برای پشتیبان"))?;
             for row in rows {
                 let mut object = Map::new();
                 for column in row.columns() {
@@ -187,6 +231,8 @@ impl Database {
             }
         }
         file.flush()?;
+        // The snapshot is read-only; ending it with a rollback is the cheapest exit.
+        tx.rollback().await.ok();
         Ok(report)
     }
 
@@ -202,10 +248,18 @@ impl Database {
         };
 
         let mut transaction = self.pool.begin().await.context("شروع تراکنش بازگردانی")?;
-        sqlx::query("SET LOCAL session_replication_role = replica")
+        // Disabling FK checks needs superuser, which pgrust grants to the app
+        // user but a managed PostgreSQL usually does not. When it is refused,
+        // the restore still runs: rows are inserted in table-name order.
+        if sqlx::query("SET LOCAL session_replication_role = replica")
             .execute(&mut *transaction)
             .await
-            .context("خاموش کردن موقت بررسی کلید خارجی")?;
+            .is_err()
+        {
+            tracing::warn!(
+                "session_replication_role در دسترس نیست؛ بازگردانی بدون خاموش‌کردن کلید خارجی ادامه می‌یابد."
+            );
+        }
 
         for line in contents.lines() {
             let line = line.trim();
@@ -262,20 +316,68 @@ impl Database {
         transaction.commit().await.context("ثبت بازگردانی")?;
         Ok(report)
     }
+}
 
-    async fn table_names(&self) -> Result<Vec<String>> {
-        let rows = sqlx::query(
-            "SELECT table_name::text AS table_name FROM information_schema.tables
-              WHERE table_schema = current_schema()
-                AND table_type = 'BASE TABLE'
-                AND table_name NOT IN ('schema_migrations', '__drizzle_migrations')
-              ORDER BY table_name",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .context("خواندن فهرست جدول‌ها")?;
-        Ok(rows.iter().map(|row| row.get("table_name")).collect())
+async fn table_names_in(tx: &mut sqlx::Transaction<'_, sqlx::Any>) -> Result<Vec<String>> {
+    let rows = sqlx::query(
+        "SELECT table_name::text AS table_name FROM information_schema.tables
+          WHERE table_schema = current_schema()
+            AND table_type = 'BASE TABLE'
+            AND table_name NOT IN ('schema_migrations', '__drizzle_migrations')
+          ORDER BY table_name",
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .context("خواندن فهرست جدول‌ها")?;
+    Ok(rows.iter().map(|row| row.get("table_name")).collect())
+}
+
+/// Column names and their PostgreSQL type, used to pick an exact text cast.
+async fn column_types_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    table: &str,
+) -> Result<Vec<(String, String)>> {
+    let rows = sqlx::query(
+        "SELECT column_name::text AS column_name, data_type::text AS data_type
+           FROM information_schema.columns
+          WHERE table_schema = current_schema() AND table_name = $1
+          ORDER BY ordinal_position",
+    )
+    .bind(table)
+    .fetch_all(&mut **tx)
+    .await
+    .with_context(|| format!("خواندن ستون‌های {table}"))?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            (
+                row.get::<String, _>("column_name"),
+                row.get::<String, _>("data_type"),
+            )
+        })
+        .collect())
+}
+
+/// `numeric` would lose precision as f64, `bytea` cannot be written as base64
+/// and JSON/XML must not be re-serialized, so those columns are read as text.
+fn select_list(columns: &[(String, String)]) -> String {
+    if columns.is_empty() {
+        return "*".to_string();
     }
+    columns
+        .iter()
+        .map(|(name, data_type)| {
+            if matches!(
+                data_type.as_str(),
+                "numeric" | "bytea" | "json" | "jsonb" | "xml"
+            ) {
+                format!("{}::text AS {}", quote(name), quote(name))
+            } else {
+                quote(name)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn column_json(row: &sqlx::any::AnyRow, name: &str) -> Value {
@@ -316,11 +418,7 @@ fn insert_statement(table: &str, row: &Map<String, Value>) -> Option<String> {
         .map(|column| quote(column))
         .collect::<Vec<_>>()
         .join(", ");
-    let values = row
-        .values()
-        .map(literal)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let values = row.values().map(literal).collect::<Vec<_>>().join(", ");
     Some(format!(
         "INSERT INTO {} ({columns}) VALUES ({values})",
         quote(table)

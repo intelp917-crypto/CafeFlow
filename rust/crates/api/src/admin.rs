@@ -42,20 +42,10 @@ pub(crate) async fn guard(
     Ok(session)
 }
 
+/// Same rule as the login path: forwarded headers are honoured only when
+/// `CAFEFLOW_TRUST_PROXY` says a trusted proxy sets them.
 pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            headers
-                .get("x-real-ip")
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned)
-        })
+    crate::auth::client_ip(headers)
 }
 
 pub(crate) fn user_agent(headers: &HeaderMap) -> Option<String> {

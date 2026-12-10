@@ -91,21 +91,29 @@ pub async fn login(
     let user_agent = headers
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok());
-    if let Some(ip) = ip.as_deref() {
+    let username = input.username.trim().to_string();
+    {
         let mut limiter = state
             .login_limiter
             .lock()
             .map_err(|_| AppError::internal("rate limiter"))?;
-        if !limiter.hit(&format!("login:{ip}")) {
-            return Err(AppError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "RATE_LIMITED",
-                "تعداد تلاش‌های ورود از این شبکه زیاد بوده است. چند دقیقه بعد دوباره تلاش کنید.",
-            ));
+        // One bucket per client address and one per account name. A caller who
+        // rotates `X-Forwarded-For` still hits the per-account bucket, so the
+        // limiter cannot be bypassed by spoofing the header.
+        let targets = [
+            ip.as_deref().map(|ip| format!("login-ip:{ip}")),
+            Some(format!("login-user:{}", username.to_lowercase())),
+        ];
+        for key in targets.into_iter().flatten() {
+            if !limiter.hit(&key) {
+                return Err(AppError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "RATE_LIMITED",
+                    "تعداد تلاش‌های ورود زیاد بوده است. چند دقیقه بعد دوباره تلاش کنید.",
+                ));
+            }
         }
     }
-
-    let username = input.username.trim().to_string();
     let Some(user) = state
         .db
         .find_user_by_username(&username)
@@ -922,7 +930,29 @@ fn normalize_recovery_code(value: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn client_ip(headers: &HeaderMap) -> Option<String> {
+/// True when the deployment sits behind a trusted reverse proxy.
+///
+/// Forwarded headers are only trustworthy when a proxy sets them. A directly
+/// exposed container must set `CAFEFLOW_TRUST_PROXY=false`, otherwise any client
+/// can claim an arbitrary address.
+fn trust_forwarded_for() -> bool {
+    static TRUST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TRUST.get_or_init(|| {
+        std::env::var("CAFEFLOW_TRUST_PROXY")
+            .map(|value| {
+                !matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
+            .unwrap_or(true)
+    })
+}
+
+pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
+    if !trust_forwarded_for() {
+        return None;
+    }
     headers
         .get("x-forwarded-for")
         .and_then(|value| value.to_str().ok())

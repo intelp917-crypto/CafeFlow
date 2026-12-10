@@ -19,8 +19,8 @@ npm run dev -w @cafeflow/web            # http://localhost:5173
 
 - API روی `PORT` (پیش‌فرض ۳۰۰۰) و وب روی ۵۱۷۳.
 - در توسعه، Vite مسیر `/api` را به API پروکسی می‌کند؛ بنابراین کوکی نشست first-party می‌ماند و CORS لازم نیست.
-- فایل پایگاه داده: `data/cafeflow.db` (به همراه `-wal` و `-shm`)؛ ریشهٔ داده‌ها با `CAFEFLOW_DATA_DIR`
-  قابل جابه‌جایی است.
+- پایگاه داده: pgrust داخل همان کانتینر (پوشهٔ `data/pg`). SQLite و `DB_DRIVER` حذف شده‌اند؛
+  ریشهٔ داده‌ها با `CAFEFLOW_DATA_DIR` قابل جابه‌جایی است.
 
 ## ب) Docker Compose (اجرا و تأییدشده در ۲۰۲۶-۱۱-۲۰)
 
@@ -54,8 +54,8 @@ docker compose --profile tls up -d   # https://localhost:8443 (گواهی داخ
   `CAFEFLOW_DATA_DIR` فراموش شود، نوشتن بیرون از volume نمی‌افتد. پشتیبان‌ها در
   `cafeflow_backups` روی `/app/data/backups`.
 - وب با nginx سرو می‌شود؛ `nginx.conf` مسیرهای SPA، کش دارایی و پروکسی API را مدیریت می‌کند.
-- **ریست پایگاه داده بدون پاک‌کردن عکس‌ها:** فقط `cafeflow.db` و فایل‌های `-wal`/`-shm` را از
-  volume حذف کنید و کانتینر را دوباره بالا بیاورید؛ `migrate` و `seed` دوباره اجرا می‌شوند و
+- **ریست پایگاه داده بدون پاک‌کردن عکس‌ها:** پوشهٔ `pg/` را از volume حذف کنید و کانتینر را دوباره
+  بالا بیاورید؛ `migrate` و `seed` دوباره اجرا می‌شوند و
   `uploads/` دست‌نخورده می‌ماند. اگر بعد از اولین بوت `SEED_ADMIN_PASSWORD` را عوض کرده‌اید،
   تا وقتی جدول `users` خالی نشود همان رمز قبلی معتبر می‌ماند.
 - **تصاویر محصول:** عکس‌های نمونه در `apps/web/public/images/products` داخل تصویر وب هستند و
@@ -89,7 +89,7 @@ docker compose --profile tls up -d   # https://localhost:8443 (گواهی داخ
 
 | مسیر | محتوا | اگر پایدار نباشد چه از دست می‌رود |
 |---|---|---|
-| `$CAFEFLOW_DATA_DIR/cafeflow.db` (+ `-wal`/`-shm`) | پایگاه داده | سفارش‌ها، پرداخت‌ها، منو، کاربران، تنظیمات و همهٔ رویدادها |
+| `$CAFEFLOW_DATA_DIR/pg/` | پایگاه دادهٔ pgrust (PGDATA) | سفارش‌ها، پرداخت‌ها، منو، کاربران، تنظیمات و همهٔ رویدادها |
 | `$CAFEFLOW_DATA_DIR/uploads/products/` | عکس‌های آپلودی محصولات | عکس‌هایی که مدیر از پنل آپلود کرده است |
 | `$CAFEFLOW_DATA_DIR/backups/` | نسخه‌های `VACUUM INTO` | تاریخچهٔ پشتیبان |
 | `$CAFEFLOW_DATA_DIR/print-output/` | فایل رسیدهای پل چاپ | رسیدهای چاپ‌شدهٔ روی دیسک |
@@ -145,8 +145,9 @@ BACKUP_DIR=/mnt/backup npm run backup           # پشتیبان روی دیسک
 - پس از ساخت، `integrity_check` و شمارش سفارش/پرداخت چاپ می‌شود؛ خروجی غیرصفر یعنی نسخه سالم نیست.
 - چرخش بر اساس تعداد (`BACKUP_KEEP`، پیش‌فرض ۱۴) انجام می‌شود؛ زمان‌بندی (cron/Task Scheduler) و آپلود
   خارج از سرور **تنظیم نشده** است.
-- بازیابی: API را متوقف کنید، فایل پایگاه داده جاری را کنار بگذارید و نسخه پشتیبان را در
-  `$CAFEFLOW_DATA_DIR/cafeflow.db` کپی کنید (فایل‌های `-wal`/`-shm` قدیمی را حذف کنید) و دوباره بالا بیاورید.
+- بازیابی پایگاه دادهٔ pgrust با دستور داخلی انجام می‌شود:
+  `cafeflow db restore <file.jsonl> --force` (داخل یک تراکنش). اسکریپت `scripts/backup.mjs`
+  مربوط به استک قدیمی SQLite است و با ایمیج فعلی کار نمی‌کند؛ از `cafeflow db backup` استفاده کنید.
 
 ## PWA و آزمون E2E
 
@@ -203,10 +204,10 @@ WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api -- serve
 - ایمیج واحد: `infra/docker/Dockerfile.rust` (مرحلهٔ Node فقط برای build وب؛ runtime نهایی
   Debian بدون Node/nginx). پایه‌ها به‌صورت پیش‌فرض از Docker Hub هستند (cgr.dev خطای ۴۰۳ می‌داد)؛ با `--build-arg NODE_IMAGE=...`، `RUST_IMAGE=...` یا `RUNTIME_IMAGE=...`
   می‌توان آن‌ها را عوض کرد.
-- ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.2.8` (و `:latest`)؛ برای دیپلوی
+- ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.2.9` (و `:latest`)؛ برای دیپلوی
   نیازی به build نیست. داخل همان کانتینر `pgrust` بالا می‌آید و سپس API/SPA سرو می‌شود؛
   فقط `CAFEFLOW_DB_PASSWORD` را بدهید:
-  `docker run -e CAFEFLOW_DB_PASSWORD=secret ... quay.io/intelp917/cafeflow:0.2.8`.
+  `docker run -e CAFEFLOW_DB_PASSWORD=secret ... quay.io/intelp917/cafeflow:0.2.9`.
   راهنمای کامل اجرا، HTTPS، پشتیبان/بازیابی، به‌روزرسانی و اندازهٔ هاست در `README.md` است.
 - Compose تک‌سرویسی: `infra/docker/compose.rust.yml`. entrypoint این کارها را انجام می‌دهد:
   `initdb` (اگر `PGDATA` خالی است) → اجرای `pgrust` روی `127.0.0.1:5439` → ساخت دیتابیس →
@@ -216,4 +217,4 @@ WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api -- serve
 - پشتیبان منطقی با همان باینری: `cafeflow db backup` → یک فایل JSONL در `CAFEFLOW_BACKUP_DIR`.
   بازگردانی: `cafeflow db restore <file> --force` (بازگردانی داخل یک تراکنش انجام می‌شود).
 - دادهٔ SQLite نسخه‌های قدیمی خودکار خوانده نمی‌شود. اگر لازم است، ایمیج `0.2.7` را یک‌بار با
-  `db migrate-to-postgres --target <url>` اجرا کنید و بعد به `0.2.8` بروید.
+  `db migrate-to-postgres --target <url>` اجرا کنید و بعد به `0.2.9` بروید.

@@ -40,7 +40,14 @@ pub fn to_latin_digits(input: &str) -> String {
         .collect()
 }
 
-pub fn assert_integer_amount(value: i64, _label: &str) -> Result<i64, String> {
+/// Any real rial amount in this system is far below 10^15, so a larger value is
+/// a bug (overflow, a float conversion, or a hostile payload), not money.
+pub const MAX_AMOUNT_RIAL: i64 = 1_000_000_000_000_000;
+
+pub fn assert_integer_amount(value: i64, label: &str) -> Result<i64, String> {
+    if value.unsigned_abs() > MAX_AMOUNT_RIAL as u64 {
+        return Err(format!("{label} خارج از محدودهٔ مجاز است."));
+    }
     Ok(value)
 }
 
@@ -85,17 +92,28 @@ pub fn parse_amount_input(input: &str) -> Option<i64> {
 }
 
 /// Rounds a percentage-based computation to the nearest rial.
+///
+/// The multiplication happens in `i128` with the percentage scaled to two
+/// decimals, so a large amount never loses precision through `f64`.
 pub fn percent_of(amount_rial: i64, percent: f64) -> Result<i64, String> {
-    assert_integer_amount(amount_rial, "مبلغ")?;
-    if !percent.is_finite() || percent.is_sign_negative() {
+    let amount = assert_integer_amount(amount_rial, "مبلغ")?;
+    if amount < 0 {
+        return Err("مبلغ نامعتبر است.".to_string());
+    }
+    if !percent.is_finite() || percent.is_sign_negative() || percent > 100.0 {
         return Err("درصد نامعتبر است.".to_string());
     }
-    Ok(((amount_rial as f64 * percent) / 100.0).round() as i64)
+    let scaled = (percent * 100.0).round() as i128;
+    let rounded = (amount as i128 * scaled + 5_000) / 10_000;
+    i64::try_from(rounded).map_err(|_| "مبلغ محاسبه‌شده خارج از محدوده است.".to_string())
 }
 
 pub fn sum_rial(amounts: &[i64]) -> Result<i64, String> {
     amounts.iter().try_fold(0i64, |total, amount| {
-        assert_integer_amount(*amount, "مبلغ").map(|value| total + value)
+        let value = assert_integer_amount(*amount, "مبلغ")?;
+        total
+            .checked_add(value)
+            .ok_or_else(|| "جمع مبالغ خارج از محدوده است.".to_string())
     })
 }
 

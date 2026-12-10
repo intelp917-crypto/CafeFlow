@@ -12,16 +12,16 @@
 |---|---|---|
 | `NODE_ENV` | `development` | `development` / `test` / `production` |
 | `APP_ENV` | از `NODE_ENV` | در بک‌اند Rust برای تشخیص production و پیش‌فرض کوکی امن |
-| `DB_DRIVER` | `sqlite` | `sqlite` یا `postgres` |
-| `DATABASE_URL` | خالی | اجباری برای `DB_DRIVER=postgres` |
-| `DB_POOL_MAX` | `1` برای SQLite، `10` برای PostgreSQL | حداکثر اتصال استخر |
+| `DATABASE_URL` | تا وقتی خود کانتینر pgrust را بالا می‌آورد، ساخته می‌شود | **اجباری**؛ تنها حالت پایگاه داده PostgreSQL/pgrust است (SQLite حذف شده) |
+| `DATABASE_SCHEMA` | خالی (`public`) | اسکیمای اختیاری؛ تست‌ها هر کدام یک اسکیما می‌سازند |
+| `DB_POOL_MAX` | `10` | حداکثر اتصال استخر |
+| `CAFEFLOW_TRUST_PROXY` | `true` | اگر `false` باشد هدرهای `X-Forwarded-For`/`X-Real-IP` نادیده گرفته می‌شوند (کانتینر بدون پروکسی) |
 | `DB_AUTO_MIGRATE` | `true` | اجرای خودکار مهاجرت‌ها در بوت |
 | `WEB_ROOT` | `apps/web/dist` (یا `/app/public` در ایمیج) | ریشهٔ فایل‌های SPA |
 | `PORT` | `3000` | پورت API؛ مقدار نامعتبر (۰ یا خارج از بازه) به ۳۰۰۰ برمی‌گردد |
 | `HOST` | `0.0.0.0` | رابط شنود API؛ `0.0.0.0` یعنی از شبکهٔ محلی هم در دسترس است، `127.0.0.1` یعنی فقط همین دستگاه |
 | `API_PREFIX` | `/api/v1` | پیشوند مسیرها |
 | `CAFEFLOW_DATA_DIR` | `../../data` | **ریشهٔ پایدار داده‌ها**؛ در Docker روی volume با مسیر `/app/data`، در استقرار بدون Docker مسیر مطلق روی دیسک پایدار |
-| `DATABASE_PATH` | `$CAFEFLOW_DATA_DIR/cafeflow.db` | بازنویسی اختیاری فایل پایگاه داده |
 | `CAFEFLOW_BACKUP_DIR` | `$CAFEFLOW_DATA_DIR/backups` | محل پشتیبان‌ها |
 | `PRINT_OUTPUT_DIR` | `$CAFEFLOW_DATA_DIR/print-output` | خروجی پل چاپ (فقط اسکریپت پل) |
 | `SESSION_COOKIE_NAME` | `cafe_session` | نام کوکی نشست |

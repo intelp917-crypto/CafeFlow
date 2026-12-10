@@ -400,6 +400,9 @@ struct DemoProduct {
     sort_order: i64,
 }
 
+// A flat row of the demo catalogue; splitting it into a struct would only move
+// the same ten columns into one more place.
+#[allow(clippy::too_many_arguments)]
 const fn product(
     id: &'static str,
     category: &'static str,

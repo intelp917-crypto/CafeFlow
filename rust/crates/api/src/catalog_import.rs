@@ -545,7 +545,10 @@ async fn apply_import(
         if let Some(product_id) = plan.existing_product_id.as_deref() {
             let mut sets: Vec<String> = Vec::new();
             let mut binds: Vec<ImportBind> = Vec::new();
-            let set = |sets: &mut Vec<String>, binds: &mut Vec<ImportBind>, column: &str, value: ImportBind| {
+            let set = |sets: &mut Vec<String>,
+                       binds: &mut Vec<ImportBind>,
+                       column: &str,
+                       value: ImportBind| {
                 sets.push(format!("{column} = ${}", binds.len() + 1));
                 binds.push(value);
             };

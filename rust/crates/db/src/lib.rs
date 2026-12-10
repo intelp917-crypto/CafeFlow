@@ -12,7 +12,7 @@ mod seed;
 pub mod testing;
 
 pub use auth_repository::{AuditEntry, AuthSession, SessionRow, UserRow};
-pub use config::{DbConfig, DRIVER};
+pub use config::{DRIVER, DbConfig};
 pub use database::{BackupReport, Database};
 pub use password::{
     create_token, hash_password, now_iso, now_iso_after_minutes, sha256_hex, verify_password,
