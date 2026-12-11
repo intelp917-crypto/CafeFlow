@@ -21,7 +21,7 @@ cargo run --release -- serve
 |---|---|
 | [راهنمای فارسی](#فارسی) | [English guide](#english) |
 
-- ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.2.9` (و تگ کوتاه `latest`)
+- ایمیج منتشرشده: `quay.io/intelp917/cafeflow:0.3.0` (و تگ کوتاه `latest`)
 - digest برای پین‌کردن: `sha256:fa29a219657b2d0ab68be1c5128c1b68dcc180f5506265de7b0107e18fb9071c`
 - پورت پیش‌فرض: `3000` (فقط یک پورت برای API + SPA + WebSocket + رسانه)
 - پایگاه داده: pgrust (سازگار با PostgreSQL ۱۸) داخل همان کانتینر، داده روی `/app/data` — بدون سرویس جانبی
@@ -64,7 +64,7 @@ CafeFlow کل چرخهٔ یک کافه/رستوران را در یک برنام�
                     └──────────────────────────────────────────────────────────────────┘
                                         │
                                         ▼
-                              quay.io/intelp917/cafeflow:0.2.9
+                              quay.io/intelp917/cafeflow:0.3.0
 ```
 
 - ایمیج نهایی بر پایهٔ Debian است و **Node و nginx ندارد**؛ فقط باینری، فایل‌های SPA و ابزارهای پایهٔ Debian
@@ -111,11 +111,11 @@ docker run -d --name cafeflow \
   -e CAFEFLOW_DB_PASSWORD=CHANGE_ME_DB_PASSWORD \
   -e SESSION_COOKIE_SECURE=false \
   -v cafeflow_data:/app/data \
-  quay.io/intelp917/cafeflow:0.2.9
+  quay.io/intelp917/cafeflow:0.3.0
 
 # ۳) بررسی
 curl -s http://127.0.0.1:8080/api/v1/health
-# {"status":"ok","database":"ok","databaseDriver":"postgres","version":"0.2.9",...}
+# {"status":"ok","database":"ok","databaseDriver":"postgres","version":"0.3.0",...}
 ```
 
 سپس `http://SERVER-IP:8080/staff/login` را باز کنید.
@@ -130,7 +130,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 ```yaml
 services:
   cafeflow:
-    image: quay.io/intelp917/cafeflow:0.2.9
+    image: quay.io/intelp917/cafeflow:0.3.0
     container_name: cafeflow
     restart: unless-stopped
     environment:
@@ -184,7 +184,7 @@ CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api --
 # یا ساخت همان ایمیج تولیدی:
 cd ..
 docker build -f infra/docker/Dockerfile.rust \
-  -t cafeflow:0.2.9 -t quay.io/intelp917/cafeflow:0.2.9 .
+  -t cafeflow:0.3.0 -t quay.io/intelp917/cafeflow:0.3.0 .
 ```
 
 ## ۵. اولین ورود
@@ -357,7 +357,7 @@ server {
 ### انتقال یک‌بارهٔ دادهٔ SQLite قدیمی
 
 فقط با ایمیج `0.2.7` امکان‌پذیر است: ابتدا `db migrate-to-postgres --target <url>` را روی آن اجرا
-کنید و سپس به `0.2.9` بروید. ایمیج‌های `0.2.8` و بعد از آن این فرمان را ندارند.
+کنید و سپس به `0.3.0` بروید. ایمیج‌های `0.2.8` و بعد از آن این فرمان را ندارند.
 
 ## ۱۰. دستورهای باینری داخل ایمیج
 
@@ -380,7 +380,7 @@ docker exec cafeflow cafeflow --help
 # ۱) پشتیبان
 docker exec cafeflow cafeflow backup
 # ۲) دریافت نسخهٔ تازه (تگ دقیق را پین کنید)
-docker pull quay.io/intelp917/cafeflow:0.2.9
+docker pull quay.io/intelp917/cafeflow:0.3.0
 # ۳) بازسازی کانتینر با همان volume
 docker compose up -d          # یا: docker rm -f cafeflow && docker run ... (راه ۱)
 ```
@@ -531,7 +531,7 @@ calendar and the UI is RTL with Vazirmatn.
 
 ## 2. Image architecture
 
-Published image: `quay.io/intelp917/cafeflow:0.2.9` (also `:latest`), digest
+Published image: `quay.io/intelp917/cafeflow:0.3.0` (also `:latest`), digest
 `sha256:fa29a219657b2d0ab68be1c5128c1b68dcc180f5506265de7b0107e18fb9071c`.
 
 One container runs one Rust/Axum process on port `3000` that serves the REST API (`/api/v1`), the
@@ -580,7 +580,7 @@ docker run -d --name cafeflow \
   -e SESSION_COOKIE_SECURE=false \
   --shm-size=1g \
   -v cafeflow_data:/app/data \
-  quay.io/intelp917/cafeflow:0.2.9
+  quay.io/intelp917/cafeflow:0.3.0
 
 curl -s http://127.0.0.1:8080/api/v1/health
 ```
@@ -595,7 +595,7 @@ Create `docker-compose.yml`:
 ```yaml
 services:
   cafeflow:
-    image: quay.io/intelp917/cafeflow:0.2.9
+    image: quay.io/intelp917/cafeflow:0.3.0
     container_name: cafeflow
     restart: unless-stopped
     environment:
@@ -644,7 +644,7 @@ CAFEFLOW_DATA_DIR=../data WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api --
 Or build the production image yourself:
 
 ```bash
-docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.2.9 .
+docker build -f infra/docker/Dockerfile.rust -t cafeflow:0.3.0 .
 ```
 
 ## 5. First login and seeding
@@ -777,7 +777,7 @@ needs a superuser account.
 ### One-time copy of an old SQLite volume
 
 Only image `0.2.7` can do this: run `db migrate-to-postgres --target <url>` there, then move to
-`0.2.9`. Images from `0.2.8` on do not ship that command.
+`0.3.0`. Images from `0.2.8` on do not ship that command.
 
 ## 10. Image commands
 
@@ -794,7 +794,7 @@ Only image `0.2.7` can do this: run `db migrate-to-postgres --target <url>` ther
 
 ```bash
 docker exec cafeflow cafeflow db backup
-docker pull quay.io/intelp917/cafeflow:0.2.9
+docker pull quay.io/intelp917/cafeflow:0.3.0
 docker compose up -d        # or recreate the container with the same volume
 ```
 

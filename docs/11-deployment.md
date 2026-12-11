@@ -204,10 +204,10 @@ WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api -- serve
 - ایمیج واحد: `infra/docker/Dockerfile.rust` (مرحلهٔ Node فقط برای build وب؛ runtime نهایی
   Debian بدون Node/nginx). پایه‌ها به‌صورت پیش‌فرض از Docker Hub هستند (cgr.dev خطای ۴۰۳ می‌داد)؛ با `--build-arg NODE_IMAGE=...`، `RUST_IMAGE=...` یا `RUNTIME_IMAGE=...`
   می‌توان آن‌ها را عوض کرد.
-- ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.2.9` (و `:latest`)؛ برای دیپلوی
+- ایمیج ساخته‌شده و منتشرشده: `quay.io/intelp917/cafeflow:0.3.0` (و `:latest`)؛ برای دیپلوی
   نیازی به build نیست. داخل همان کانتینر `pgrust` بالا می‌آید و سپس API/SPA سرو می‌شود؛
   فقط `CAFEFLOW_DB_PASSWORD` را بدهید:
-  `docker run -e CAFEFLOW_DB_PASSWORD=secret ... quay.io/intelp917/cafeflow:0.2.9`.
+  `docker run -e CAFEFLOW_DB_PASSWORD=secret ... quay.io/intelp917/cafeflow:0.3.0`.
   راهنمای کامل اجرا، HTTPS، پشتیبان/بازیابی، به‌روزرسانی و اندازهٔ هاست در `README.md` است.
 - Compose تک‌سرویسی: `infra/docker/compose.rust.yml`. entrypoint این کارها را انجام می‌دهد:
   `initdb` (اگر `PGDATA` خالی است) → اجرای `pgrust` روی `127.0.0.1:5439` → ساخت دیتابیس →
@@ -217,4 +217,4 @@ WEB_ROOT=../apps/web/dist cargo run -p cafeflow-api -- serve
 - پشتیبان منطقی با همان باینری: `cafeflow db backup` → یک فایل JSONL در `CAFEFLOW_BACKUP_DIR`.
   بازگردانی: `cafeflow db restore <file> --force` (بازگردانی داخل یک تراکنش انجام می‌شود).
 - دادهٔ SQLite نسخه‌های قدیمی خودکار خوانده نمی‌شود. اگر لازم است، ایمیج `0.2.7` را یک‌بار با
-  `db migrate-to-postgres --target <url>` اجرا کنید و بعد به `0.2.9` بروید.
+  `db migrate-to-postgres --target <url>` اجرا کنید و بعد به `0.3.0` بروید.
